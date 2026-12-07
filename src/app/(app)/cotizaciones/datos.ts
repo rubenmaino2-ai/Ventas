@@ -1,0 +1,38 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizarDocumento, type DocumentoCotizacion } from "@/lib/cotizaciones";
+import { mensajeError } from "@/lib/sesion";
+
+/** Documento de la cotización (congelado si ya salió de Borrador). */
+export async function leerDocumento(
+  supabase: SupabaseClient,
+  id: string
+): Promise<{ doc: DocumentoCotizacion | null; error: string | null }> {
+  const { data, error } = await supabase.schema("ventas").rpc("documento", { p_id: id });
+  if (error) return { doc: null, error: mensajeError(error) };
+  return { doc: normalizarDocumento(data as DocumentoCotizacion), error: null };
+}
+
+export type Configuracion = {
+  validez_dias: number;
+  plazo_entrega_dias: number;
+  forma_pago: string;
+  iva_pct: number;
+  texto_precios: string;
+  banco: string;
+  titular: string;
+  cuenta: string;
+  cbu: string;
+  alias: string;
+  empresa_direccion: string;
+  empresa_ciudad: string;
+  empresa_telefono: string;
+  empresa_whatsapp: string;
+  empresa_email: string;
+  empresa_web: string;
+  actualizado_en: string;
+};
+
+export async function leerConfiguracion(supabase: SupabaseClient) {
+  const { data, error } = await supabase.schema("ventas").from("configuracion").select("*").maybeSingle();
+  return { config: (data as Configuracion | null) ?? null, error: error ? mensajeError(error) : null };
+}

@@ -1,0 +1,291 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.625rem;
+
+  /* Paleta HUD del prototipo "Órdenes de Trabajo" — ahora es el tema
+     por defecto de toda la app (no un modo oscuro opcional). */
+  --hud-bg: #050810;
+  --hud-panel: #0b141f;
+  --hud-panel-alt: #0e1b2b;
+  --hud-cyan: #2fd9ff;
+  --hud-cyan-soft: rgb(47 217 255 / 10%);
+  --hud-blue: #4c8dff;
+  --hud-ok: #33ffa6;
+  --hud-warn: #ffc24b;
+  --hud-bad: #ff4d6d;
+  --hud-text: #dff6ff;
+  --hud-text-soft: #6e93ad;
+  --hud-line: rgb(63 168 213 / 28%);
+  --hud-line-strong: rgb(63 168 213 / 55%);
+  --hud-cyan-glow: rgb(47 217 255 / 45%);
+
+  --background: var(--hud-bg);
+  --foreground: var(--hud-text);
+  --card: var(--hud-panel);
+  --card-foreground: var(--hud-text);
+  --popover: var(--hud-panel);
+  --popover-foreground: var(--hud-text);
+  --primary: var(--hud-cyan);
+  --primary-foreground: var(--hud-bg);
+  --secondary: var(--hud-panel-alt);
+  --secondary-foreground: var(--hud-text);
+  --muted: var(--hud-panel-alt);
+  --muted-foreground: var(--hud-text-soft);
+  --accent: var(--hud-cyan-soft);
+  --accent-foreground: var(--hud-cyan);
+  --destructive: var(--hud-bad);
+  --destructive-foreground: var(--hud-text);
+  --success: var(--hud-ok);
+  --success-foreground: var(--hud-bg);
+  --warning: var(--hud-warn);
+  --warning-foreground: var(--hud-bg);
+  --border: rgb(47 217 255 / 15%);
+  --input: rgb(223 246 255 / 8%);
+  --ring: var(--hud-cyan);
+}
+
+.dark {
+  --background: var(--hud-bg);
+  --foreground: var(--hud-text);
+  --card: var(--hud-panel);
+  --card-foreground: var(--hud-text);
+  --popover: var(--hud-panel);
+  --popover-foreground: var(--hud-text);
+  --primary: var(--hud-cyan);
+  --primary-foreground: var(--hud-bg);
+  --secondary: var(--hud-panel-alt);
+  --secondary-foreground: var(--hud-text);
+  --muted: var(--hud-panel-alt);
+  --muted-foreground: var(--hud-text-soft);
+  --accent: var(--hud-cyan-soft);
+  --accent-foreground: var(--hud-cyan);
+  --destructive: var(--hud-bad);
+  --destructive-foreground: var(--hud-text);
+  --success: var(--hud-ok);
+  --success-foreground: var(--hud-bg);
+  --warning: var(--hud-warn);
+  --warning-foreground: var(--hud-bg);
+  --border: rgb(47 217 255 / 15%);
+  --input: rgb(223 246 255 / 8%);
+  --ring: var(--hud-cyan);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: var(--font-jetbrains), "SFMono-Regular", ui-monospace, Menlo,
+    Consolas, monospace;
+
+  /* Acentos HUD sueltos, para detalles puntuales (brackets de esquina,
+     glows, anillos) que no encajan en las variables semánticas de arriba. */
+  --color-hud-bg: var(--hud-bg);
+  --color-hud-panel: var(--hud-panel);
+  --color-hud-panel-alt: var(--hud-panel-alt);
+  --color-hud-cyan: var(--hud-cyan);
+  --color-hud-cyan-soft: var(--hud-cyan-soft);
+  --color-hud-blue: var(--hud-blue);
+  --color-hud-ok: var(--hud-ok);
+  --color-hud-warn: var(--hud-warn);
+  --color-hud-bad: var(--hud-bad);
+  --color-hud-text: var(--hud-text);
+  --color-hud-text-soft: var(--hud-text-soft);
+  --color-hud-line: var(--hud-line);
+  --color-hud-line-strong: var(--hud-line-strong);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* ---------- Detalles HUD del prototipo "Órdenes de Trabajo" ---------- */
+
+@layer base {
+  body {
+    position: relative;
+  }
+  /* Grilla + scanlines muy sutiles de fondo, igual que el prototipo. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image: linear-gradient(var(--hud-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--hud-line) 1px, transparent 1px);
+    background-size: 42px 42px;
+    opacity: 0.06;
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 2.5%) 0 1px,
+      transparent 1px 3px
+    );
+  }
+  #__next,
+  body > div {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+@layer utilities {
+  /* Marco de esquinas cian, para tarjetas/paneles destacados. */
+  .corner-bracket {
+    position: relative;
+  }
+  .corner-bracket::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: -1px;
+    width: 14px;
+    height: 14px;
+    border-top: 2px solid var(--hud-cyan);
+    border-left: 2px solid var(--hud-cyan);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+  .corner-bracket::after {
+    content: "";
+    position: absolute;
+    bottom: -1px;
+    right: -1px;
+    width: 14px;
+    height: 14px;
+    border-bottom: 2px solid var(--hud-cyan);
+    border-right: 2px solid var(--hud-cyan);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
+  .text-mono-label {
+    font-family: var(--font-mono);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+}
+
+/* ---------- Marca "hud-ring" (anillo animado) ---------- */
+.hud-ring {
+  width: 34px;
+  height: 34px;
+  position: relative;
+  flex-shrink: 0;
+}
+.hud-ring .r-outer {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px dashed var(--hud-cyan);
+  opacity: 0.85;
+  animation: hud-spin 14s linear infinite;
+}
+.hud-ring .r-mid {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  border: 1px solid var(--hud-line-strong);
+}
+.hud-ring .r-core {
+  position: absolute;
+  inset: 13px;
+  border-radius: 50%;
+  background: var(--hud-cyan);
+  box-shadow: 0 0 14px 3px var(--hud-cyan-glow);
+  animation: hud-pulse 2.4s ease-in-out infinite;
+}
+.hud-ring.hud-ring-lg {
+  width: 64px;
+  height: 64px;
+}
+.hud-ring.hud-ring-lg .r-mid {
+  inset: 9px;
+}
+.hud-ring.hud-ring-lg .r-core {
+  inset: 26px;
+}
+
+@keyframes hud-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes hud-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-ring .r-outer,
+  .hud-ring .r-core {
+    animation: none;
+  }
+}
+
+/* ---------- Impresión (hoja de fórmula → papel o PDF) ---------- */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body::before,
+  body::after,
+  .no-imprimir,
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+}

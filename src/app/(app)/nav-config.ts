@@ -1,0 +1,16 @@
+import { FileText, Settings, type LucideIcon } from "lucide-react";
+
+export type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Solo para gerentes de Tareas. Cosmético: la base lo valida igual. */
+  soloGerente?: boolean;
+};
+
+// Cada módulo nuevo de Ventas (seguimiento comercial, listas de precios…)
+// suma su entrada acá.
+export const NAV_ITEMS: NavItem[] = [
+  { href: "/cotizaciones", label: "Cotizaciones", icon: FileText },
+  { href: "/configuracion", label: "Configuración", icon: Settings },
+];
