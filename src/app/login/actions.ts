@@ -26,7 +26,13 @@ export async function login(_prevState: unknown, formData: FormData) {
   });
 
   if (error) {
-    return { error: "Email o contraseña incorrectos." };
+    // Solo "credenciales inválidas" es de verdad una contraseña mal puesta.
+    // Cualquier otro error (sin conexión con Supabase, clave del proyecto mal
+    // cargada en Vercel, etc.) se muestra tal cual para poder diagnosticarlo.
+    if (error.code === "invalid_credentials" || error.status === 400) {
+      return { error: "Email o contraseña incorrectos." };
+    }
+    return { error: `No se pudo ingresar (${error.status ?? "sin respuesta"}): ${error.message}` };
   }
 
   // Misma regla que Tareas Gerenciales: una cuenta bloqueada no entra
