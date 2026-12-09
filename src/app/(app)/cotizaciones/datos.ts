@@ -23,6 +23,8 @@ export type Configuracion = {
   /** Precio que recibe el Dragon en el CSV: con IVA incluido (true) o sin IVA. */
   dragon_precio_con_iva_ri: boolean;
   dragon_precio_con_iva_otros: boolean;
+  /** Listas del Dragon que vienen con IVA incluido (ej. FINAL). */
+  listas_precio_con_iva: string[];
   banco: string;
   titular: string;
   cuenta: string;

@@ -88,7 +88,7 @@ export default async function FichaClientePage({ params }: { params: Promise<{ i
               ficha.cliente.ciudad,
               ficha.cliente.cuit ? `CUIT ${ficha.cliente.cuit}` : null,
               ficha.cliente.lista_precio ? `Lista ${ficha.cliente.lista_precio}` : null,
-              condicion ? `${etiquetaCondicion(condicion.condicion_iva)}${condicion.origen === "cargada" ? "" : " (a confirmar)"}` : null,
+              condicion ? `${etiquetaCondicion(condicion.condicion_iva)}${condicion.origen === "cargada" || condicion.origen === "dragon" ? "" : " (a confirmar)"}` : null,
             ]
               .filter(Boolean)
               .join(" · ")}

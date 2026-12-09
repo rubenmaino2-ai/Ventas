@@ -99,8 +99,17 @@ type UltimoPrecio = {
   estado: string;
 };
 type PrecioLista = { codigo_nv: string; lista: string; precio_neto: number; precio_final: number };
-type InfoCondicion = { condicion_iva: CondicionIva; origen: "cargada" | "facturas" | "sin_dato"; detalle: string };
-type Sugerencias = { lista: string | null; descuento_pct: number | null; hay_precios: boolean };
+type InfoCondicion = {
+  condicion_iva: CondicionIva;
+  origen: "dragon" | "cargada" | "facturas" | "sin_dato";
+  detalle: string;
+};
+type Sugerencias = {
+  lista: string | null;
+  descuento_pct: number | null;
+  situacion_fiscal: string | null;
+  hay_precios: boolean;
+};
 type AvisoConversion = { titulo: string; filas: { renglon: string; antes: string; despues: string }[] };
 
 let contadorKey = 0;
@@ -176,6 +185,12 @@ export function CotizacionForm({
   const [coinciden, setCoinciden] = useState<Record<string, string[]>>({});
   const [aviso, setAviso] = useState<AvisoConversion | null>(null);
   const precioRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  // Renglones a los que ya se les puso el precio de lista (una sola vez: si
+  // después lo borran o lo cambian, no se vuelve a pisar).
+  const prellenados = useRef<Set<string>>(new Set());
+  // Cliente cuya condición de IVA ya se aplicó: recién ahí se sugiere el
+  // precio de lista (si no, se convertiría dos veces y cambiaría el redondeo).
+  const [condListaDe, setCondListaDe] = useState<string | null>(inicial.cliente?.id ?? null);
   const enfocar = useRef<string | null>(null);
   // El estado más reciente, para lo que corre después de un await.
   const ultimo = useRef(f);
@@ -318,11 +333,27 @@ export function CotizacionForm({
       const mapaL: Record<string, PrecioLista> = {};
       for (const x of (l.data ?? []) as PrecioLista[]) mapaL[x.codigo_nv] = x;
       setLista(mapaL);
+      if (condListaDe !== idCliente) return;
+      // Sugerencia: el precio de la lista del cliente en los renglones sin
+      // precio. Neto o final según la condición de IVA (la regla la pone la
+      // situación fiscal, no la lista). Siempre editable.
+      setF((prev) => {
+        let cambio = false;
+        const renglones = prev.renglones.map((r) => {
+          const pl = r.codigo_nv ? mapaL[r.codigo_nv] : undefined;
+          if (!pl || r.precio.trim() !== "" || prellenados.current.has(r.key)) return r;
+          prellenados.current.add(r.key);
+          cambio = true;
+          const v = preciosConIva(prev.condicion_iva) ? Number(pl.precio_final) : Number(pl.precio_neto);
+          return { ...r, precio: aTexto(v) };
+        });
+        return cambio ? { ...prev, renglones } : prev;
+      });
     });
     return () => {
       vigente = false;
     };
-  }, [idCliente, codigos, id, supabase, sug?.hay_precios]);
+  }, [idCliente, codigos, id, supabase, sug?.hay_precios, condListaDe]);
 
   // Al agregar un artículo, el cursor va al precio del renglón nuevo.
   useEffect(() => {
@@ -359,11 +390,24 @@ export function CotizacionForm({
 
   async function elegirCliente(c: Cliente) {
     setContactos([]);
+    setCondListaDe(null);
     set("cliente", { id: c.id_cliente, codigo: c.codigo, razon_social: c.razon_social });
-    // Precarga la condición de IVA: la elegida antes o la deducida de sus facturas.
-    const { data } = await supabase.schema("ventas").rpc("condicion_iva_cliente", { p_id_cliente: c.id_cliente });
-    const info = ((data ?? []) as InfoCondicion[])[0];
+    // Precarga la condición de IVA (situación fiscal del Dragon; si no hay,
+    // la elegida antes o la de sus facturas) y su descuento habitual como
+    // descuento general, si todavía no se cargó uno. Todo editable.
+    const [c1, s1] = await Promise.all([
+      supabase.schema("ventas").rpc("condicion_iva_cliente", { p_id_cliente: c.id_cliente }),
+      supabase.schema("ventas").rpc("sugerencias_cliente", { p_id_cliente: c.id_cliente }),
+    ]);
+    const info = ((c1.data ?? []) as InfoCondicion[])[0];
     if (info) cambiarCondicion(info.condicion_iva, "Condición del cliente");
+    setCondListaDe(c.id_cliente);
+    const s = s1.data as Sugerencias | null;
+    const descActual = leerNumero(ultimo.current.descuento_pct) ?? 0;
+    if (s?.descuento_pct && descActual === 0) {
+      set("descuento_pct", formatNumero(Number(s.descuento_pct)));
+      toast.info(`Descuento habitual del cliente en el Dragon: ${formatNumero(Number(s.descuento_pct))} %.`);
+    }
   }
 
   function agregarProducto(p: Producto) {
@@ -626,7 +670,12 @@ export function CotizacionForm({
             <p className="text-[11px] text-muted-foreground">
               {conIva ? "Precios con IVA incluido, sin línea de IVA." : "Precios sin IVA, más la línea de IVA."}
             </p>
-            {infoCond && infoCond.origen !== "cargada" && (
+            {infoCond && infoCond.origen === "dragon" && !/revisalo/i.test(infoCond.detalle) && (
+              <p className="flex items-start gap-1 text-[11px] text-muted-foreground">
+                <Tag className="mt-px size-3 shrink-0" /> {infoCond.detalle}
+              </p>
+            )}
+            {infoCond && infoCond.origen !== "cargada" && (infoCond.origen !== "dragon" || /revisalo/i.test(infoCond.detalle)) && (
               <p className="flex items-start gap-1 text-[11px] text-hud-warn">
                 <CircleAlert className="mt-px size-3 shrink-0" /> {infoCond.detalle}
               </p>
@@ -684,6 +733,7 @@ export function CotizacionForm({
               <span className="rounded border border-hud-line px-2 py-0.5">
                 Lista {sug.lista}
                 {!sug.hay_precios && " (sin precios cargados)"}
+                {sug.hay_precios && " (precio sugerido al elegir cada código)"}
               </span>
             )}
             {sug.descuento_pct !== null && (

@@ -23,13 +23,19 @@ const CAMPOS = [
 ] as const;
 
 export async function guardarConfiguracion(_prev: unknown, formData: FormData) {
-  const p: Record<string, string | number | boolean | null> = {};
+  const p: Record<string, string | number | boolean | string[] | null> = {};
   for (const c of CAMPOS) p[c] = String(formData.get(c) ?? "").trim();
   p.validez_dias = leerNumero(String(formData.get("validez_dias") ?? ""));
   p.plazo_entrega_dias = leerNumero(String(formData.get("plazo_entrega_dias") ?? ""));
   p.iva_pct = leerNumero(String(formData.get("iva_pct") ?? ""));
   p.dragon_precio_con_iva_ri = formData.get("dragon_precio_con_iva_ri") === "con";
   p.dragon_precio_con_iva_otros = formData.get("dragon_precio_con_iva_otros") === "con";
+  const listas = String(formData.get("listas_precio_con_iva") ?? "")
+    .split(/[,;\s]+/)
+    .map((x) => x.trim().toUpperCase())
+    .filter(Boolean);
+
+  p.listas_precio_con_iva = listas;
 
   const supabase = await createClient();
   const { error } = await supabase.schema("ventas").rpc("guardar_configuracion", { p });

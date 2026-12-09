@@ -106,6 +106,20 @@ export function ConfiguracionForm({ config, puedeEditar }: { config: Configuraci
           <p className="text-xs text-muted-foreground">
             Según cómo esté armado el diseño de importación del Dragon. Por defecto: sin IVA.
           </p>
+          <div className="space-y-1">
+            <Label htmlFor="listas_precio_con_iva">Listas de precios del Dragon que vienen con IVA incluido</Label>
+            <Input
+              id="listas_precio_con_iva"
+              name="listas_precio_con_iva"
+              defaultValue={(config.listas_precio_con_iva ?? []).join(", ")}
+              className="font-mono"
+            />
+            <p className="text-xs text-muted-foreground">
+              Separadas por coma (hoy: FINAL). Las demás vienen sin IVA. Solo dice cómo está cargado el precio en el
+              Dragon: si la cotización muestra el IVA incluido o aparte lo decide la situación fiscal del cliente. Se
+              aplica en la próxima importación de precios.
+            </p>
+          </div>
         </section>
 
         <section className={grupo}>

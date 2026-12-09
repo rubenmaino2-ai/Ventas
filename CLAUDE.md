@@ -78,7 +78,8 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   `buscar_por_medidas`, `firmantes`, `verificar_firma`,
   `altas_de_cotizacion`, `solicitar_alta_codigo`, `asignar_codigo_renglon`,
   `ficha_cliente`, `tasa_aprobacion`, `clientes_comerciales` y
-  `tomar_avisos()` (solo service_role).
+  `tomar_avisos()` (solo service_role). Migración `20261209000010`:
+  `importar_precios_dragon` (solo service_role), `_condicion_desde_dragon`.
 
 ## IVA según la condición del cliente
 
@@ -87,11 +88,16 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   (precios con IVA incluido, sin línea de IVA). Helpers en
   `@/lib/cotizaciones` (`preciosConIva`, `precioMostrado`, `netoDesdeFinal`,
   `finalDesdeNeto`: mismo redondeo que la base).
-- **El Dragon no exporta la condición de IVA.** Precarga
-  (`condicion_iva_cliente`): la última elegida a mano para ese cliente
-  (`ventas.clientes_condicion_iva`, la graba `guardar_cotizacion`); si no,
-  la letra de su última factura en `public.ventas` (A → RI; B → Consumidor
-  Final con aviso "revisalo"); si no, RI con aviso. Siempre se cambia a mano.
+- **Regla: el IVA lo decide la SITUACIÓN FISCAL del cliente, nunca la
+  lista.** La lista solo dice cómo viene cargado el precio en el Dragon.
+- Precarga (`condicion_iva_cliente`): la situación fiscal del Dragon
+  (`public.clientes.situacion_fiscal`, la escribe la importación de clientes
+  de Gestión; `_condicion_desde_dragon`: "Responsable Inscripto" → RI,
+  "Responsable Monotributo" → monotributista, "Exento", "Consumidor Final",
+  y "No Responsable" → Consumidor Final con aviso "revisalo"). Si el cliente
+  no la tiene: la última elegida a mano (`ventas.clientes_condicion_iva`, la
+  graba `guardar_cotizacion`); si no, la letra de su última factura (A → RI;
+  B → CF con aviso); si no, RI con aviso. Siempre se cambia a mano.
 - Carga: el formulario manda `precio` en la base de la condición (RI sin
   IVA, el resto con IVA); `guardar_cotizacion` calcula y guarda los dos.
   Cambiar la condición en un borrador convierte los precios y muestra el
@@ -137,14 +143,34 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   y se habilita el CSV. `documento()` pone encima de la copia congelada el
   código vivo de cada renglón a desarrollar.
 
-## Sugerencias del Dragon
+## Sugerencias del Dragon (precios por lista y descuento)
 
-La exportación de clientes trae solo el NOMBRE de la lista
-(`public.clientes.lista_precio`). No hay precios por lista ni % de descuento
-por cliente: tablas `ventas.dragon_listas_precios` (lista, código, precio,
-`precio_con_iva`) y `ventas.dragon_descuentos_cliente` (código de cliente,
-%) creadas y vacías. Cuando se carguen, el formulario sugiere el descuento
-habitual y el precio de lista (solo sugerencia).
+- Cliente (`public.clientes`, lo escribe el importador de Gestión):
+  `lista_precio`, `situacion_fiscal`, `descuento_pct`. `sugerencias_cliente`
+  los devuelve. Al elegir el cliente el formulario aplica la condición de IVA
+  y pone su descuento como descuento general (si estaba en 0). Editable.
+- Precios: `/api/importar/precios` (PreciosDeArticulos.XLS, lo manda el
+  `ExportarTodoSZ.bat`; `Authorization: Bearer DRAGONFISH_IMPORT_SECRET`,
+  igual que Gestión; empresa = `DRAGONFISH_EMPRESA_ID` o la única de
+  `ventas.configuracion`). Lee por encabezado (`src/lib/dragon/importacion.ts`):
+  Artículo, Desc. Artículos, L. de precio, Descripción, Vigencia (número de
+  serie de Excel), Precio. Color y talle se ignoran.
+  `ventas.importar_precios_dragon(empresa, filas)` (solo service_role)
+  **reemplaza todos los precios** (archivo sin precios válidos → no borra
+  nada) y deja la corrida en `ventas.importaciones_precios`.
+- **LISTA0 = costo: nunca entra.** La descartan el endpoint y la función, y
+  el check `dragon_listas_precios_sin_costo` la prohíbe en la tabla.
+- `ventas.dragon_listas_precios`: `precio` (tal cual), `precio_con_iva`,
+  `precio_neto` (si la lista está en `configuracion.listas_precio_con_iva`
+  —por defecto FINAL— neto = precio / (1 + IVA); si no, = precio).
+  Listas hoy: GEN, FINAL, REP, VAR, PET, VIG (todas sin IVA salvo FINAL).
+- `precios_lista(cliente, códigos)` devuelve neto y final de la lista del
+  cliente; el formulario pone en los renglones sin precio el neto (RI) o el
+  final (resto), una sola vez por renglón y recién después de aplicar la
+  condición del cliente. Ej. 16005: CF con GEN 15.641,96 × 1,21 = 18.926,77
+  IVA incl.; CF con FINAL 18.900; RI con GEN 15.641,96 + IVA; RI con FINAL
+  18.900 / 1,21 = 15.619,83 + IVA.
+- El CSV para el Dragon lleva siempre lo que dice la cotización.
 
 ## Seguimiento
 
@@ -222,6 +248,6 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
       historial, Configuración
 - [x] 010/011 · IVA por condición, renglones "A desarrollar" con alta de código en Producción, seguimiento (aplicada 08/12/2026)
 - [x] Renglones "A desarrollar" (productos sin código)
-- [ ] Listas de precios y descuento por cliente del Dragon (modelo listo, falta la exportación)
+- [x] 20261209000010 · Listas de precios, situación fiscal y descuento del Dragon (aplicada 09/12/2026)
 - [x] Seguimiento comercial (avisos, ficha del cliente, tasa de aprobación)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)
