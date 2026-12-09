@@ -3,7 +3,7 @@ import { ArrowLeft, CircleAlert } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { claveDiaActual } from "@/lib/fechas";
 import { formatNumero, sumarDias } from "@/lib/formato";
-import { leerConfiguracion } from "../datos";
+import { leerConfiguracion, textosPrecios } from "../datos";
 import { CotizacionForm, type EstadoForm } from "../cotizacion-form";
 
 /** Cotización nueva: todas las condiciones salen de ventas.configuracion. */
@@ -23,6 +23,7 @@ export default async function NuevaCotizacionPage() {
   const hoy = claveDiaActual();
   const inicial: EstadoForm = {
     cliente: null,
+    condicion_iva: "responsable_inscripto",
     atencion: "",
     contacto_email: "",
     contacto_telefono: "",
@@ -48,7 +49,7 @@ export default async function NuevaCotizacionPage() {
         <h1 className="mt-1 text-2xl font-bold">Nueva cotización</h1>
         <p className="text-sm text-muted-foreground">El número COT-xxxx se asigna al crearla.</p>
       </div>
-      <CotizacionForm inicial={inicial} />
+      <CotizacionForm inicial={inicial} textos={textosPrecios(config)} />
     </div>
   );
 }

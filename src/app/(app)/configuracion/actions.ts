@@ -8,6 +8,7 @@ import { leerNumero } from "@/lib/formato";
 const CAMPOS = [
   "forma_pago",
   "texto_precios",
+  "texto_precios_con_iva",
   "banco",
   "titular",
   "cuenta",
@@ -22,11 +23,13 @@ const CAMPOS = [
 ] as const;
 
 export async function guardarConfiguracion(_prev: unknown, formData: FormData) {
-  const p: Record<string, string | number | null> = {};
+  const p: Record<string, string | number | boolean | null> = {};
   for (const c of CAMPOS) p[c] = String(formData.get(c) ?? "").trim();
   p.validez_dias = leerNumero(String(formData.get("validez_dias") ?? ""));
   p.plazo_entrega_dias = leerNumero(String(formData.get("plazo_entrega_dias") ?? ""));
   p.iva_pct = leerNumero(String(formData.get("iva_pct") ?? ""));
+  p.dragon_precio_con_iva_ri = formData.get("dragon_precio_con_iva_ri") === "con";
+  p.dragon_precio_con_iva_otros = formData.get("dragon_precio_con_iva_otros") === "con";
 
   const supabase = await createClient();
   const { error } = await supabase.schema("ventas").rpc("guardar_configuracion", { p });

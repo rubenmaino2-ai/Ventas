@@ -34,6 +34,23 @@ function Campo({
   );
 }
 
+function SelectorDragon({ nombre, etiqueta, conIva }: { nombre: string; etiqueta: string; conIva: boolean }) {
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={nombre}>{etiqueta}</Label>
+      <select
+        id={nombre}
+        name={nombre}
+        defaultValue={conIva ? "con" : "sin"}
+        className="h-9 w-full rounded-md border border-input bg-input/30 px-2 text-sm"
+      >
+        <option value="sin">Sin IVA</option>
+        <option value="con">Con IVA incluido</option>
+      </select>
+    </div>
+  );
+}
+
 export function ConfiguracionForm({ config, puedeEditar }: { config: Configuracion; puedeEditar: boolean }) {
   const [estado, accion, pendiente] = useActionState(guardarConfiguracion, null);
 
@@ -56,12 +73,39 @@ export function ConfiguracionForm({ config, puedeEditar }: { config: Configuraci
             <Campo nombre="iva_pct" etiqueta="IVA (%)" valor={formatNumero(config.iva_pct)} />
           </div>
           <Campo nombre="forma_pago" etiqueta="Forma de pago" valor={config.forma_pago} />
-          <Campo
-            nombre="texto_precios"
-            etiqueta="Precios"
-            valor={config.texto_precios}
-            ayuda="Texto que sale en Condiciones del PDF."
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Campo
+              nombre="texto_precios"
+              etiqueta="Precios · Responsable Inscripto"
+              valor={config.texto_precios}
+              ayuda="Precios sin IVA + línea de IVA. Sale en Condiciones del PDF."
+            />
+            <Campo
+              nombre="texto_precios_con_iva"
+              etiqueta="Precios · Monotributista, Consumidor Final y Exento"
+              valor={config.texto_precios_con_iva ?? "Precios en pesos, IVA incluido."}
+              ayuda="Precios con IVA incluido, sin línea de IVA."
+            />
+          </div>
+        </section>
+
+        <section className={grupo}>
+          <p className={titulo}>Pedido para el Dragon (CSV)</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectorDragon
+              nombre="dragon_precio_con_iva_ri"
+              etiqueta="Precio que recibe el Dragon · Responsable Inscripto"
+              conIva={config.dragon_precio_con_iva_ri}
+            />
+            <SelectorDragon
+              nombre="dragon_precio_con_iva_otros"
+              etiqueta="Precio que recibe el Dragon · Monotributista, Consumidor Final y Exento"
+              conIva={config.dragon_precio_con_iva_otros}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Según cómo esté armado el diseño de importación del Dragon. Por defecto: sin IVA.
+          </p>
         </section>
 
         <section className={grupo}>

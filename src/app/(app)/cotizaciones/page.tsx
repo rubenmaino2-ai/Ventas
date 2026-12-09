@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CircleAlert, Hourglass, Plus } from "lucide-react";
+import { CircleAlert, FlaskConical, Hourglass, Plus, TrendingUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/sesion";
 import { ESTADOS } from "@/lib/cotizaciones";
@@ -24,7 +24,11 @@ type Fila = {
   renglones: number;
   total: number;
   pedido_nro: string | null;
+  id_cliente: string;
+  pendientes_alta: number;
 };
+
+const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 
 type Filtros = { estado?: string; q?: string; desde?: string; hasta?: string };
 
@@ -52,7 +56,9 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
     consulta = consulta.or(condiciones.join(","));
   }
 
-  const [{ data, error }, { count: esperando }] = await Promise.all([
+  const hoyMes = claveDiaActual(); // AAAA-MM-DD
+  const inicioMes = `${hoyMes.slice(0, 7)}-01`;
+  const [{ data, error }, { count: esperando }, { data: tasaData }] = await Promise.all([
     consulta,
     supabase
       .schema("ventas")
@@ -60,7 +66,11 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
       .select("id_cotizacion", { count: "exact", head: true })
       .eq("estado", "enviada")
       .eq("es_prueba", false),
+    supabase.schema("ventas").rpc("tasa_aprobacion", { p_desde: inicioMes, p_hasta: hoyMes }),
   ]);
+  const tasa = ((tasaData ?? []) as { enviadas: number; aprobadas: number }[])[0] ?? { enviadas: 0, aprobadas: 0 };
+  const pct = tasa.enviadas ? Math.round((tasa.aprobadas * 100) / tasa.enviadas) : null;
+  const mes = MESES[Number(hoyMes.slice(5, 7)) - 1];
   const filas = (data ?? []) as Fila[];
   const hoy = claveDiaActual();
   const hayFiltros = Boolean(f.estado || f.q || f.desde || f.hasta);
@@ -70,9 +80,24 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Cotizaciones</h1>
-          <p className="text-sm text-muted-foreground">Precios en pesos, más IVA. Número correlativo COT-0001…</p>
+          <p className="text-sm text-muted-foreground">
+            Número correlativo COT-0001… Total: con IVA (Responsable Inscripto: subtotal + IVA).
+          </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="flex items-center gap-2 rounded-md border border-hud-line px-3 py-2 text-sm"
+            title={`De las cotizaciones enviadas por primera vez en ${mes} (sin las de prueba), cuántas se aprobaron.`}
+          >
+            <TrendingUp className="size-4 text-hud-ok" />
+            Aprobación {mes}
+            <span className="rounded bg-hud-ok/15 px-1.5 font-mono font-bold text-hud-ok">
+              {pct === null ? "—" : `${pct} %`}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {tasa.aprobadas}/{tasa.enviadas}
+            </span>
+          </div>
           <Link
             href="/cotizaciones?estado=enviada"
             className="flex items-center gap-2 rounded-md border border-hud-line px-3 py-2 text-sm hover:bg-white/5"
@@ -176,8 +201,10 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                   </td>
                   <td className="px-3 py-2 tabular-nums">{formatFechaISO(c.fecha)}</td>
                   <td className="px-3 py-2">
-                    <span className="font-mono text-xs text-muted-foreground">{c.cliente_codigo}</span>{" "}
-                    {c.cliente_razon_social}
+                    <Link href={`/clientes/${c.id_cliente}`} className="hover:underline">
+                      <span className="font-mono text-xs text-muted-foreground">{c.cliente_codigo}</span>{" "}
+                      {c.cliente_razon_social}
+                    </Link>
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">{c.atencion ?? "—"}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatPesos(c.total)}</td>
@@ -186,6 +213,15 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                   </td>
                   <td className="px-3 py-2">
                     <EstadoBadge estado={c.estado} />
+                    {c.pendientes_alta > 0 && ["aprobada", "esperando_alta"].includes(c.estado) && (
+                      <span
+                        className="ml-2 inline-flex items-center gap-0.5 text-[11px] text-hud-warn"
+                        title="Renglones a desarrollar sin código"
+                      >
+                        <FlaskConical className="size-3" />
+                        {c.pendientes_alta}
+                      </span>
+                    )}
                     {c.pedido_nro && <span className="ml-2 font-mono text-[11px] text-muted-foreground">{c.pedido_nro}</span>}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">{c.preparo_nombre}</td>

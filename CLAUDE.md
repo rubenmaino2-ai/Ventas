@@ -26,8 +26,8 @@ castellano, y cómo probarlo.
   aceptada: borrar a mano por SQL cotizaciones de prueba, si Ruben lo pide.)
 - **Los cálculos viven en la base**: totales en la vista
   `ventas.cotizaciones_totales` (subtotal por renglón = round(cant × precio, 2);
-  descuento = round(subtotal × %/100, 2); IVA sobre el neto). El formulario
-  repite la cuenta solo para mostrarla mientras se carga.
+  descuento = round(subtotal × %/100, 2); IVA según la condición, ver "IVA").
+  El formulario repite la cuenta solo para mostrarla mientras se carga.
 - **Nada fijo en el código** de lo que es configurable: validez, plazo,
   forma de pago, IVA, texto de precios, datos bancarios y de la empresa salen
   de `ventas.configuracion` (pantalla Configuración).
@@ -58,9 +58,11 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   Dragon). `valida_hasta` = fecha + validez (generado). `congelado` (jsonb) =
   copia de lo enviado: se escribe al salir de Borrador y no cambia más.
   `es_prueba` = no cuenta para "último precio" ni para el contador.
-- `ventas.cotizacion_renglones` — `codigo_nv`/`id_producto` pueden ser null
-  con `a_desarrollar = true` (renglones "A desarrollar": modelo listo, sin
-  pantallas todavía). Carrera y largo se copian del catálogo (informativos).
+- `ventas.cotizacion_renglones` — `precio_unitario` = SIN IVA y
+  `precio_final` = CON IVA (se guardan los dos siempre; `subtotal` /
+  `subtotal_final` generados). `codigo_nv`/`id_producto` null con
+  `a_desarrollar = true` (ver "Productos a desarrollar"). En los de código
+  existente, carrera, largo, fuerza y terminales se copian del catálogo.
 - `ventas.historial` — lo llena el trigger `ventas.tg_historial()` (mismo
   criterio que `produccion.historial`: qué cambió, quién y cuándo;
   `id_usuario` null = automático).
@@ -71,10 +73,96 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   `cambiar_estado` (aprobada / rechazada / deshacer → enviada),
   `marcar_pedido_generado`, `marcar_prueba`, `dar_de_baja` (solo borradores),
   `actualizar_estados()`, `historial_cotizacion`, `guardar_configuracion`.
+  Etapa 3 (migraciones `20261208000010` y `…011`): `condicion_iva_cliente`,
+  `sugerencias_cliente`, `precios_lista`, `terminales`, `ficha_producto`,
+  `buscar_por_medidas`, `firmantes`, `verificar_firma`,
+  `altas_de_cotizacion`, `solicitar_alta_codigo`, `asignar_codigo_renglon`,
+  `ficha_cliente`, `tasa_aprobacion`, `clientes_comerciales` y
+  `tomar_avisos()` (solo service_role).
+
+## IVA según la condición del cliente
+
+- `cotizaciones.condicion_iva`: `responsable_inscripto` (precios sin IVA +
+  línea "IVA 21 %") o `monotributista` / `consumidor_final` / `exento`
+  (precios con IVA incluido, sin línea de IVA). Helpers en
+  `@/lib/cotizaciones` (`preciosConIva`, `precioMostrado`, `netoDesdeFinal`,
+  `finalDesdeNeto`: mismo redondeo que la base).
+- **El Dragon no exporta la condición de IVA.** Precarga
+  (`condicion_iva_cliente`): la última elegida a mano para ese cliente
+  (`ventas.clientes_condicion_iva`, la graba `guardar_cotizacion`); si no,
+  la letra de su última factura en `public.ventas` (A → RI; B → Consumidor
+  Final con aviso "revisalo"); si no, RI con aviso. Siempre se cambia a mano.
+- Carga: el formulario manda `precio` en la base de la condición (RI sin
+  IVA, el resto con IVA); `guardar_cotizacion` calcula y guarda los dos.
+  Cambiar la condición en un borrador convierte los precios y muestra el
+  aviso "antes → después"; el texto de Precios pasa al de la otra condición
+  si era el de Configuración (`texto_precios` RI / `texto_precios_con_iva`).
+- Totales (`cotizaciones_totales`): con IVA incluido, subtotal = Σ
+  `subtotal_final`, total = subtotal − descuento y neto/IVA se sacan del total.
+  Los totales finales de RI y CF con los mismos productos coinciden.
+- CSV: `configuracion.dragon_precio_con_iva_ri` / `_otros` (por defecto
+  false = sin IVA) deciden qué precio va al Dragon (`dragonConIva()` en
+  `pedido.ts`).
+
+## Productos a desarrollar
+
+- En NV cualquier cambio a un producto es un código nuevo: lo que no existe
+  se cotiza como renglón `a_desarrollar` y el código se crea recién al aprobar.
+- Renglón: "Basado en" opcional (`id_producto_base`/`codigo_base`, precarga
+  con `ficha_producto`), carrera, largo, fuerza, terminal cárter / vástago
+  (`id_terminal_*` + código), `observaciones_tecnicas` (van a Producción, no
+  al PDF) y `cambios` (lo calcula la base contra el código base). Descripción
+  automática (`descripcionDesarrollo`) editable ("Rearmar descripción").
+  Editor: `cotizaciones/renglon-desarrollo.tsx`.
+- `buscar_por_medidas` (usa `produccion.buscar_productos`, carrera y largo
+  ± 2 mm, fuerza ± 5 %, terminales exactos) sugiere códigos existentes
+  ("Usar este código") y al guardar pide confirmar si hay coincidencias.
+  Un código "en desarrollo" (`producto_en_desarrollo`) no se puede cotizar
+  como código existente.
+- PDF: columna Código "A DESARROLLAR" / "Desarrollo s/ 20020"
+  (`codigoMostrado(r, true)`), características y "Cambia respecto de…".
+- Aprobar con renglones sin código → estado **`esperando_alta`** ("Aprobada –
+  esperando alta de código"). CSV bloqueado (`marcar_pedido_generado` y
+  `armarPedidoDragon` listan los renglones que faltan).
+- "Solicitar alta de código" (`[id]/altas.tsx` → `solicitar_alta_codigo`):
+  firma usuario + PIN de Producción (`verificar_firma` →
+  `produccion.verificar_firma_externa`, después `_validar_firma`); crea la
+  muestra con `produccion.muestra_desde_ventas` (tipo de recepción
+  `cotizacion`, `cotizacion_origen` = COT-xxxx, recepción cerrada, versión 1
+  con las medidas, seguimiento en el CRM). El renglón guarda `id_muestra`.
+- `actualizar_estados()` (pg_cron cada 15 min): muestra terminada →
+  el renglón toma `id_producto_generado` (`codigo_asignado_origen =
+  'muestra'`); sin muestra o si no sirvió, "Asignar código" desde el catálogo
+  (`asignar_codigo_renglon`, `'manual'`). Sin faltantes → vuelve a Aprobada
+  y se habilita el CSV. `documento()` pone encima de la copia congelada el
+  código vivo de cada renglón a desarrollar.
+
+## Sugerencias del Dragon
+
+La exportación de clientes trae solo el NOMBRE de la lista
+(`public.clientes.lista_precio`). No hay precios por lista ni % de descuento
+por cliente: tablas `ventas.dragon_listas_precios` (lista, código, precio,
+`precio_con_iva`) y `ventas.dragon_descuentos_cliente` (código de cliente,
+%) creadas y vacías. Cuando se carguen, el formulario sugiere el descuento
+habitual y el precio de lista (solo sugerencia).
+
+## Seguimiento
+
+- Avisos (`src/lib/avisos-seguimiento.ts`, cron de Vercel `vercel.json`, días
+  hábiles 12:00 UTC → `/api/avisos/seguimiento` con `Authorization: Bearer
+  CRON_SECRET`, cliente service_role): a quien preparó, por mail (Resend) y
+  Telegram (`usuarios.telegram_chat_id`, mismo bot): Enviada que vence
+  mañana, Aprobada sin pedido > 2 días, renglón esperando código > 5 días.
+  Cada aviso sale una sola vez (`ventas.avisos_enviados`). Variables:
+  `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `TELEGRAM_BOT_TOKEN`.
+- Ficha comercial: `/clientes` y `/clientes/[id]` (`ficha_cliente`):
+  cotizaciones, pedidos vinculados y último precio por código.
+- Lista: tasa de aprobación del mes (`tasa_aprobacion`: enviadas por
+  primera vez en el mes, sin pruebas, cuántas aprobadas).
 
 ## Estados
 
-Borrador → Enviada → Aprobada / Rechazada / Vencida → Pedido generado → Convertida.
+Borrador → Enviada → Aprobada (o Aprobada – esperando alta de código) / Rechazada / Vencida → Pedido generado → Convertida.
 
 - Solo **Borrador** se edita. Mail, WhatsApp o "Marcar como enviada" la pasan
   a Enviada y congelan la copia.
@@ -132,7 +220,8 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] Cotizador: lista con filtros y "esperando respuesta", alta/edición,
       último precio, PDF, mail, WhatsApp, estados, CSV para el Dragon,
       historial, Configuración
-- [ ] Renglones "A desarrollar" (productos sin código) — paso siguiente
-- [ ] Listas de precios y descuento por cliente del Dragon
-- [ ] Seguimiento comercial
+- [x] 010/011 · IVA por condición, renglones "A desarrollar" con alta de código en Producción, seguimiento (aplicada 08/12/2026)
+- [x] Renglones "A desarrollar" (productos sin código)
+- [ ] Listas de precios y descuento por cliente del Dragon (modelo listo, falta la exportación)
+- [x] Seguimiento comercial (avisos, ficha del cliente, tasa de aprobación)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

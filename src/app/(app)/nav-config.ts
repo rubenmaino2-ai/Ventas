@@ -1,4 +1,4 @@
-import { FileText, Settings, type LucideIcon } from "lucide-react";
+import { FileText, Settings, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   href: string;
@@ -12,5 +12,6 @@ export type NavItem = {
 // suma su entrada acá.
 export const NAV_ITEMS: NavItem[] = [
   { href: "/cotizaciones", label: "Cotizaciones", icon: FileText },
+  { href: "/clientes", label: "Clientes", icon: Users },
   { href: "/configuracion", label: "Configuración", icon: Settings },
 ];

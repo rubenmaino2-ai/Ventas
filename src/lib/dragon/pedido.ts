@@ -1,4 +1,4 @@
-import type { DocumentoCotizacion } from "@/lib/cotizaciones";
+import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "@/lib/cotizaciones";
 
 /**
  * PEDIDO PARA EL DRAGONFISH — único lugar donde se arma.
@@ -18,6 +18,10 @@ import type { DocumentoCotizacion } from "@/lib/cotizaciones";
  *   4. Cantidad
  *   5. Fecha de entrega, AAAAMMDD
  *   6. Precio unitario, decimal con PUNTO (15.50). Con coma el Dragon da error.
+ *      Sin IVA o con IVA incluido según Configuración ("Precio que recibe el
+ *      Dragon"), por separado para Responsable Inscripto y para el resto.
+ *      Por defecto, sin IVA para todos. Sale de la cotización (los dos
+ *      precios se guardan siempre), no de cómo se cargó.
  *   7. Observaciones: el número COT-xxxx (así la cotización pasa sola a
  *      Convertida cuando el pedido vuelve a Producción)
  *   8. % descuento general, decimal con punto. SIEMPRE se manda, aunque sea
@@ -61,22 +65,36 @@ export function numeroDragon(n: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(2);
 }
 
+/** ¿El Dragon recibe el precio con IVA incluido para esta cotización? */
+export function dragonConIva(doc: DocumentoCotizacion) {
+  const ri = doc.condicion_iva === "responsable_inscripto" || !doc.condicion_iva;
+  return ri ? !!doc.dragon?.precio_con_iva_ri : !!doc.dragon?.precio_con_iva_otros;
+}
+
 /** Qué lleva el pedido: una línea por renglón de la cotización. */
 export function armarPedidoDragon(doc: DocumentoCotizacion, hoy: string = hoyAAAAMMDD()): LineaPedidoDragon[] {
   if (!doc.cliente?.codigo) throw new Error("La cotización no tiene código de cliente del Dragon.");
   if (!doc.renglones.length) throw new Error("La cotización no tiene renglones.");
 
+  const faltan = doc.renglones.filter((r) => !r.codigo_nv);
+  if (faltan.length) {
+    throw new Error(
+      `Faltan códigos: ${faltan
+        .map((r) => `renglón ${r.orden} (${codigoMostrado(r, true)})`)
+        .join(", ")}. Pedí el alta o asigná el código antes de generar el pedido.`
+    );
+  }
+  const conIva = dragonConIva(doc);
+
   return doc.renglones.map((r) => {
-    if (!r.codigo_nv) {
-      throw new Error(`El renglón ${r.orden} (${r.descripcion}) no tiene código NV: el Dragon no lo puede importar.`);
-    }
+    if (!r.codigo_nv) throw new Error(`El renglón ${r.orden} no tiene código NV.`);
     return {
       fechaPedido: hoy,
       cliente: doc.cliente.codigo.trim(),
       codigo: r.codigo_nv.trim(),
       cantidad: r.cantidad,
       fechaEntrega: aAAAAMMDD(doc.fecha_entrega),
-      precioUnitario: r.precio_unitario,
+      precioUnitario: conIva ? (r.precio_final ?? finalDesdeNeto(r.precio_unitario, doc.iva_pct)) : r.precio_unitario,
       observaciones: doc.codigo,
       descuentoPct: doc.descuento_pct ?? 0,
     };

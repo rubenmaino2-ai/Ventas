@@ -70,7 +70,8 @@ export function AccionesCotizacion({
   const [motivo, setMotivo] = useState("");
 
   const borrador = estado === "borrador";
-  const sePuedeEnviar = ["borrador", "enviada", "vencida", "aprobada"].includes(estado);
+  const sePuedeEnviar = ["borrador", "enviada", "vencida", "aprobada", "esperando_alta"].includes(estado);
+  const esperaAlta = estado === "esperando_alta";
   const esperaRespuesta = estado === "enviada" || estado === "vencida";
   const ocupado = pendiente || bloqueado;
 
@@ -176,7 +177,7 @@ export function AccionesCotizacion({
         )}
       </div>
 
-      {(esperaRespuesta || estado === "aprobada" || estado === "rechazada" || estado === "pedido_generado") && (
+      {(esperaRespuesta || esperaAlta || estado === "aprobada" || estado === "rechazada" || estado === "pedido_generado") && (
         <div className="flex flex-wrap gap-2 border-t border-hud-line pt-3">
           {esperaRespuesta && (
             <>
@@ -197,12 +198,22 @@ export function AccionesCotizacion({
               <FileDown className="size-4" /> Generar pedido para Dragon
             </Button>
           )}
+          {esperaAlta && (
+            <>
+              <Button disabled className="bg-hud-blue text-white">
+                <FileDown className="size-4" /> Generar pedido para Dragon
+              </Button>
+              <p className="flex items-center text-xs text-hud-warn">
+                Bloqueado: faltan códigos de productos a desarrollar (ver el bloque de arriba).
+              </p>
+            </>
+          )}
           {estado === "pedido_generado" && (
             <Button variant="outline" onClick={pedidoDragon} disabled={ocupado}>
               <FileDown className="size-4" /> Volver a bajar el pedido (CSV)
             </Button>
           )}
-          {(estado === "aprobada" || estado === "rechazada") && (
+          {(estado === "aprobada" || esperaAlta || estado === "rechazada") && (
             <Button
               variant="ghost"
               onClick={() => correr(() => cambiarEstado(id, "enviada"), "Respuesta deshecha: vuelve a Enviada.")}

@@ -18,6 +18,11 @@ export type Configuracion = {
   forma_pago: string;
   iva_pct: number;
   texto_precios: string;
+  /** "Precios" para Monotributista / Consumidor Final / Exento. */
+  texto_precios_con_iva: string;
+  /** Precio que recibe el Dragon en el CSV: con IVA incluido (true) o sin IVA. */
+  dragon_precio_con_iva_ri: boolean;
+  dragon_precio_con_iva_otros: boolean;
   banco: string;
   titular: string;
   cuenta: string;
@@ -35,4 +40,12 @@ export type Configuracion = {
 export async function leerConfiguracion(supabase: SupabaseClient) {
   const { data, error } = await supabase.schema("ventas").from("configuracion").select("*").maybeSingle();
   return { config: (data as Configuracion | null) ?? null, error: error ? mensajeError(error) : null };
+}
+
+/** Textos de "Precios" según la condición de IVA. */
+export function textosPrecios(config: Configuracion | null) {
+  return {
+    sinIva: config?.texto_precios || "Precios en pesos, más IVA.",
+    conIva: config?.texto_precios_con_iva || "Precios en pesos, IVA incluido.",
+  };
 }

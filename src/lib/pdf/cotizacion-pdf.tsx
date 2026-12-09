@@ -1,7 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import type { DocumentoCotizacion } from "@/lib/cotizaciones";
+import {
+  NOMBRE_CAMBIO,
+  caracteristicasTexto,
+  codigoMostrado,
+  etiquetaCondicion,
+  precioMostrado,
+  type DocumentoCotizacion,
+} from "@/lib/cotizaciones";
 import { formatFechaISO, formatNumero, formatPesos, formatPorcentaje } from "@/lib/formato";
 
 /**
@@ -118,6 +125,7 @@ const s = StyleSheet.create({
   colPrecio: { width: 78, textAlign: "right" },
   colSubtotal: { width: 84, textAlign: "right" },
   codigo: { fontFamily: "JetBrains Mono", fontSize: 8.5, fontWeight: 500 },
+  codigoDesarrollo: { fontFamily: "JetBrains Mono", fontSize: 7, fontWeight: 700 },
   medidas: { fontSize: 7.2, color: GRIS, marginTop: 1.5 },
 
   pie: { flexDirection: "row", justifyContent: "space-between", marginTop: 18 },
@@ -203,6 +211,7 @@ export function CotizacionPDF({
   logotipo: { data: Buffer; format: "png" };
 }) {
   const e = doc.empresa;
+  const conIva = doc.precios_con_iva;
   const contactos = [
     `${e.direccion} · ${e.ciudad}`,
     `Tel. ${e.telefono}`,
@@ -246,6 +255,7 @@ export function CotizacionPDF({
             <Text style={s.etiqueta}>Cliente</Text>
             <Text style={s.clienteNombre}>{doc.cliente.razon_social}</Text>
             <Text style={s.clienteDato}>N° de cliente {doc.cliente.codigo}</Text>
+            <Text style={s.clienteDato}>Condición IVA: {etiquetaCondicion(doc.condicion_iva)}</Text>
           </View>
           <View style={s.clienteCol}>
             <Text style={s.etiqueta}>Atención</Text>
@@ -261,21 +271,34 @@ export function CotizacionPDF({
             <Text style={[s.etiqueta, s.colCodigo]}>Código</Text>
             <Text style={[s.etiqueta, s.colDescripcion]}>Descripción</Text>
             <Text style={[s.etiqueta, s.colCantidad]}>Cant.</Text>
-            <Text style={[s.etiqueta, s.colPrecio]}>P. unit.</Text>
+            <Text style={[s.etiqueta, s.colPrecio]}>{conIva ? "P. unit. IVA inc." : "P. unit."}</Text>
             <Text style={[s.etiqueta, s.colSubtotal]}>Subtotal</Text>
           </View>
           {doc.renglones.map((r) => {
-            const medidas = medidasTexto(r.carrera, r.largo);
+            // A desarrollar: la descripción ya trae las características (se
+            // repiten solo si se editó y no las nombra).
+            const medidas = r.a_desarrollar
+              ? r.descripcion.includes(caracteristicasTexto(r, formatNumero))
+                ? ""
+                : caracteristicasTexto(r, formatNumero)
+              : medidasTexto(r.carrera, r.largo);
+            const cambios = r.a_desarrollar && r.codigo_base && r.cambios?.length
+              ? `Cambia respecto de ${r.codigo_base}: ${r.cambios.map((c) => NOMBRE_CAMBIO[c] ?? c).join(", ")}`
+              : "";
+            const p = precioMostrado(r, conIva, doc.iva_pct);
             return (
               <View key={r.orden} style={s.fila} wrap={false}>
-                <Text style={[s.codigo, s.colCodigo]}>{r.codigo_nv ?? "A desarrollar"}</Text>
+                <Text style={[r.a_desarrollar ? s.codigoDesarrollo : s.codigo, s.colCodigo]}>
+                  {codigoMostrado(r, true)}
+                </Text>
                 <View style={s.colDescripcion}>
                   <Text>{r.descripcion}</Text>
                   {medidas ? <Text style={s.medidas}>{medidas}</Text> : null}
+                  {cambios ? <Text style={s.medidas}>{cambios}</Text> : null}
                 </View>
                 <Text style={s.colCantidad}>{formatNumero(r.cantidad)}</Text>
-                <Text style={s.colPrecio}>{formatPesos(r.precio_unitario)}</Text>
-                <Text style={s.colSubtotal}>{formatPesos(r.subtotal)}</Text>
+                <Text style={s.colPrecio}>{formatPesos(p.unitario)}</Text>
+                <Text style={s.colSubtotal}>{formatPesos(p.subtotal)}</Text>
               </View>
             );
           })}
@@ -324,12 +347,16 @@ export function CotizacionPDF({
                 <Text style={s.totalValor}>- {formatPesos(doc.totales.descuento)}</Text>
               </View>
             ) : null}
-            <View style={s.totalLinea}>
-              <Text style={s.totalClave}>IVA {formatPorcentaje(doc.iva_pct)}</Text>
-              <Text style={s.totalValor}>{formatPesos(doc.totales.iva)}</Text>
-            </View>
+            {!conIva ? (
+              <View style={s.totalLinea}>
+                <Text style={s.totalClave}>IVA {formatPorcentaje(doc.iva_pct)}</Text>
+                <Text style={s.totalValor}>{formatPesos(doc.totales.iva)}</Text>
+              </View>
+            ) : null}
             <View style={s.totalFinal}>
-              <Text style={[s.etiqueta, { fontSize: 9, color: NEGRO, fontWeight: 700 }]}>Total</Text>
+              <Text style={[s.etiqueta, { fontSize: 9, color: NEGRO, fontWeight: 700 }]}>
+                {conIva ? "Total IVA incluido" : "Total"}
+              </Text>
               <Text style={s.totalFinalValor}>{formatPesos(doc.totales.total)}</Text>
             </View>
           </View>

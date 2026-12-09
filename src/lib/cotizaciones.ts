@@ -9,6 +9,7 @@ export type EstadoCotizacion =
   | "borrador"
   | "enviada"
   | "aprobada"
+  | "esperando_alta"
   | "rechazada"
   | "vencida"
   | "pedido_generado"
@@ -18,6 +19,11 @@ export const ESTADOS: { valor: EstadoCotizacion; etiqueta: string; clase: string
   { valor: "borrador", etiqueta: "Borrador", clase: "bg-white/10 text-foreground" },
   { valor: "enviada", etiqueta: "Enviada", clase: "bg-hud-cyan-soft text-hud-cyan" },
   { valor: "aprobada", etiqueta: "Aprobada", clase: "bg-hud-ok/15 text-hud-ok" },
+  {
+    valor: "esperando_alta",
+    etiqueta: "Aprobada – esperando alta de código",
+    clase: "bg-hud-warn/15 text-hud-warn",
+  },
   { valor: "rechazada", etiqueta: "Rechazada", clase: "bg-hud-bad/15 text-hud-bad" },
   { valor: "vencida", etiqueta: "Vencida", clase: "bg-hud-warn/15 text-hud-warn" },
   { valor: "pedido_generado", etiqueta: "Pedido generado", clase: "bg-hud-blue/20 text-hud-blue" },
@@ -29,16 +35,115 @@ export function estadoInfo(estado: string) {
 }
 
 export type RenglonDocumento = {
+  id_renglon?: string;
   orden: number;
   codigo_nv: string | null;
   a_desarrollar: boolean;
   descripcion: string;
   carrera: number | null;
   largo: number | null;
+  fuerza_n?: number | null;
+  terminal_carter?: string | null;
+  terminal_vastago?: string | null;
+  codigo_base?: string | null;
+  cambios?: string[];
+  observaciones_tecnicas?: string | null;
+  id_muestra?: string | null;
+  muestra_codigo?: string | null;
   cantidad: number;
+  /** Sin IVA. */
   precio_unitario: number;
   subtotal: number;
+  /** Con IVA incluido (las cotizaciones viejas no lo traen: se calcula). */
+  precio_final?: number;
+  subtotal_final?: number;
 };
+
+// ---------------------------------------------------------------------
+// Condición de IVA del cliente
+// ---------------------------------------------------------------------
+export type CondicionIva = "responsable_inscripto" | "monotributista" | "consumidor_final" | "exento";
+
+export const CONDICIONES_IVA: { valor: CondicionIva; etiqueta: string }[] = [
+  { valor: "responsable_inscripto", etiqueta: "Responsable Inscripto" },
+  { valor: "monotributista", etiqueta: "Monotributista" },
+  { valor: "consumidor_final", etiqueta: "Consumidor Final" },
+  { valor: "exento", etiqueta: "Exento" },
+];
+
+export function etiquetaCondicion(c: string | null | undefined) {
+  return CONDICIONES_IVA.find((x) => x.valor === c)?.etiqueta ?? "Responsable Inscripto";
+}
+
+/** Responsable Inscripto: precios sin IVA + línea de IVA. El resto: IVA incluido. */
+export function preciosConIva(c: string | null | undefined) {
+  return !!c && c !== "responsable_inscripto";
+}
+
+/** Mismo cálculo que la base (guardar_cotizacion). */
+export function netoDesdeFinal(final: number, ivaPct: number) {
+  return Math.round(((final * 100) / (100 + ivaPct)) * 100) / 100;
+}
+export function finalDesdeNeto(neto: number, ivaPct: number) {
+  return Math.round(neto * (1 + ivaPct / 100) * 100) / 100;
+}
+
+/** Precio y subtotal de un renglón en la base que corresponde a la condición. */
+export function precioMostrado(r: RenglonDocumento, conIva: boolean, ivaPct: number) {
+  if (!conIva) return { unitario: r.precio_unitario, subtotal: r.subtotal };
+  const unitario = r.precio_final ?? finalDesdeNeto(r.precio_unitario, ivaPct);
+  return { unitario, subtotal: r.subtotal_final ?? Math.round(r.cantidad * unitario * 100) / 100 };
+}
+
+// ---------------------------------------------------------------------
+// Renglones "A desarrollar"
+// ---------------------------------------------------------------------
+export const NOMBRE_CAMBIO: Record<string, string> = {
+  carrera: "carrera",
+  largo: "largo",
+  fuerza: "fuerza",
+  terminal_carter: "terminal cárter",
+  terminal_vastago: "terminal vástago",
+};
+
+/** Columna Código del PDF / pantalla. */
+export function codigoMostrado(r: Pick<RenglonDocumento, "codigo_nv" | "a_desarrollar" | "codigo_base">, enCopia = false) {
+  if (r.codigo_nv && !(enCopia && r.a_desarrollar)) return r.codigo_nv;
+  if (!r.a_desarrollar) return r.codigo_nv ?? "";
+  return r.codigo_base ? `Desarrollo s/ ${r.codigo_base}` : "A DESARROLLAR";
+}
+
+/** Características en una línea: "Carrera 200 mm · Largo 500 mm · 600 N · Terminales 5R / 5R". */
+export function caracteristicasTexto(r: {
+  carrera?: number | null;
+  largo?: number | null;
+  fuerza_n?: number | null;
+  terminal_carter?: string | null;
+  terminal_vastago?: string | null;
+}, formatNumero: (n: number) => string) {
+  const partes: string[] = [];
+  if (r.carrera) partes.push(`Carrera ${formatNumero(r.carrera)} mm`);
+  if (r.largo) partes.push(`Largo ${formatNumero(r.largo)} mm`);
+  if (r.fuerza_n) partes.push(`${formatNumero(r.fuerza_n)} N`);
+  if (r.terminal_carter || r.terminal_vastago) {
+    partes.push(`Terminales ${r.terminal_carter ?? "—"} / ${r.terminal_vastago ?? "—"}`);
+  }
+  return partes.join(" · ");
+}
+
+/** Descripción para el cliente de un renglón a desarrollar (editable después). */
+export function descripcionDesarrollo(r: {
+  codigo_base?: string | null;
+  carrera?: number | null;
+  largo?: number | null;
+  fuerza_n?: number | null;
+  terminal_carter?: string | null;
+  terminal_vastago?: string | null;
+}, formatNumero: (n: number) => string) {
+  const cab = `Resorte a gas a desarrollar${r.codigo_base ? ` (base ${r.codigo_base})` : ""}`;
+  const car = caracteristicasTexto(r, formatNumero);
+  return car ? `${cab} · ${car}` : cab;
+}
 
 export type DocumentoCotizacion = {
   id_cotizacion: string;
@@ -58,6 +163,9 @@ export type DocumentoCotizacion = {
   observaciones: string | null;
   descuento_pct: number;
   iva_pct: number;
+  /** Las cotizaciones viejas no lo traen: Responsable Inscripto. */
+  condicion_iva: CondicionIva;
+  precios_con_iva: boolean;
   cliente: { id: string; codigo: string; razon_social: string };
   atencion: string | null;
   contacto_email: string | null;
@@ -65,6 +173,8 @@ export type DocumentoCotizacion = {
   preparo: string;
   renglones: RenglonDocumento[];
   totales: { subtotal: number; descuento: number; neto: number; iva: number; total: number };
+  /** Configuración del CSV (en vivo, no congelada). */
+  dragon?: { precio_con_iva_ri: boolean; precio_con_iva_otros: boolean };
   empresa: {
     banco: string;
     titular: string;
@@ -87,14 +197,28 @@ export function normalizarDocumento(d: DocumentoCotizacion): DocumentoCotizacion
     ...d,
     descuento_pct: n(d.descuento_pct),
     iva_pct: n(d.iva_pct),
-    renglones: (d.renglones ?? []).map((r) => ({
-      ...r,
-      carrera: r.carrera === null ? null : Number(r.carrera),
-      largo: r.largo === null ? null : Number(r.largo),
-      cantidad: n(r.cantidad),
-      precio_unitario: n(r.precio_unitario),
-      subtotal: n(r.subtotal),
-    })),
+    condicion_iva: (d.condicion_iva ?? "responsable_inscripto") as CondicionIva,
+    precios_con_iva: preciosConIva(d.condicion_iva),
+    renglones: (d.renglones ?? []).map((r) => {
+      const opc = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+      const precio = n(r.precio_unitario);
+      const final = r.precio_final === null || r.precio_final === undefined ? finalDesdeNeto(precio, n(d.iva_pct)) : n(r.precio_final);
+      return {
+        ...r,
+        carrera: opc(r.carrera),
+        largo: opc(r.largo),
+        fuerza_n: opc(r.fuerza_n),
+        cambios: r.cambios ?? [],
+        cantidad: n(r.cantidad),
+        precio_unitario: precio,
+        subtotal: n(r.subtotal),
+        precio_final: final,
+        subtotal_final:
+          r.subtotal_final === null || r.subtotal_final === undefined
+            ? Math.round(n(r.cantidad) * final * 100) / 100
+            : n(r.subtotal_final),
+      };
+    }),
     totales: {
       subtotal: n(d.totales?.subtotal),
       descuento: n(d.totales?.descuento),

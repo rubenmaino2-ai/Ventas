@@ -1,10 +1,22 @@
 import Link from "next/link";
 import { ArrowLeft, CircleAlert, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { mensajeError } from "@/lib/sesion";
+import { mensajeError, obtenerSesion } from "@/lib/sesion";
 import { formatFechaHora } from "@/lib/fechas";
 import { formatFechaISO, formatNumero, formatPesos, formatPorcentaje } from "@/lib/formato";
-import { leerDocumento } from "../datos";
+import {
+  NOMBRE_CAMBIO,
+  caracteristicasTexto,
+  codigoMostrado,
+  descripcionDesarrollo,
+  etiquetaCondicion,
+  precioMostrado,
+  preciosConIva,
+  type CondicionIva,
+} from "@/lib/cotizaciones";
+import { leerConfiguracion, leerDocumento, textosPrecios } from "../datos";
+import type { FichaProducto } from "../renglon-desarrollo";
+import { AltasCotizacion, type AltaRenglon } from "./altas";
 import { EstadoBadge } from "../estado-badge";
 import { AccionesCotizacion } from "../acciones";
 import { CotizacionForm, type EstadoForm } from "../cotizacion-form";
@@ -29,6 +41,7 @@ type Cabecera = {
   observaciones: string | null;
   descuento_pct: number;
   iva_pct: number;
+  condicion_iva: CondicionIva;
   es_prueba: boolean;
   preparo_nombre: string;
   enviada_en: string | null;
@@ -46,12 +59,25 @@ type Renglon = {
   id_renglon: string;
   id_producto: string | null;
   codigo_nv: string | null;
+  a_desarrollar: boolean;
   descripcion: string;
   carrera: number | null;
   largo: number | null;
+  fuerza_n: number | null;
+  id_terminal_carter: string | null;
+  terminal_carter: string | null;
+  id_terminal_vastago: string | null;
+  terminal_vastago: string | null;
+  id_producto_base: string | null;
+  codigo_base: string | null;
+  observaciones_tecnicas: string | null;
   cantidad: number;
   precio_unitario: number;
+  precio_final: number;
 };
+
+const num = (v: number | null) => (v === null ? null : Number(v));
+const txt = (v: number | null) => (v === null ? "" : formatNumero(v));
 
 const CANAL: Record<string, string> = { mail: "por mail", whatsapp: "por WhatsApp", manual: "(marcada a mano)" };
 
@@ -96,15 +122,32 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
 
   // Borrador: se edita.
   if (c.estado === "borrador") {
-    const { data: rs } = await supabase
-      .schema("ventas")
-      .from("cotizacion_renglones")
-      .select("id_renglon, id_producto, codigo_nv, descripcion, carrera, largo, cantidad, precio_unitario")
-      .eq("id_cotizacion", id)
-      .eq("activo", true)
-      .order("orden");
+    const [{ data: rs }, { config }] = await Promise.all([
+      supabase
+        .schema("ventas")
+        .from("cotizacion_renglones")
+        .select(
+          "id_renglon, id_producto, codigo_nv, a_desarrollar, descripcion, carrera, largo, fuerza_n, id_terminal_carter, terminal_carter, id_terminal_vastago, terminal_vastago, id_producto_base, codigo_base, observaciones_tecnicas, cantidad, precio_unitario, precio_final"
+        )
+        .eq("id_cotizacion", id)
+        .eq("activo", true)
+        .order("orden"),
+      leerConfiguracion(supabase),
+    ]);
+    const renglones = (rs ?? []) as Renglon[];
+    // Fichas de los códigos base (para marcar qué cambió).
+    const bases = new Map<string, FichaProducto>();
+    await Promise.all(
+      [...new Set(renglones.map((r) => r.id_producto_base).filter((x): x is string => !!x))].map(async (idBase) => {
+        const { data } = await supabase.schema("ventas").rpc("ficha_producto", { p_id_producto: idBase });
+        const f = ((data ?? []) as FichaProducto[])[0];
+        if (f) bases.set(idBase, f);
+      })
+    );
+    const conIva = preciosConIva(c.condicion_iva);
     const inicial: EstadoForm = {
       cliente: { id: c.id_cliente, codigo: c.cliente_codigo, razon_social: c.cliente_razon_social },
+      condicion_iva: c.condicion_iva,
       atencion: c.atencion ?? "",
       contacto_email: c.contacto_email ?? "",
       contacto_telefono: c.contacto_telefono ?? "",
@@ -118,32 +161,76 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
       descuento_pct: formatNumero(c.descuento_pct),
       iva_pct: formatNumero(c.iva_pct),
       es_prueba: c.es_prueba,
-      renglones: ((rs ?? []) as Renglon[]).map((r) => ({
-        key: r.id_renglon,
-        id_renglon: r.id_renglon,
-        id_producto: r.id_producto,
-        codigo_nv: r.codigo_nv,
-        descripcion: r.descripcion,
-        carrera: r.carrera === null ? null : Number(r.carrera),
-        largo: r.largo === null ? null : Number(r.largo),
-        cantidad: formatNumero(r.cantidad),
-        precio: formatNumero(r.precio_unitario),
-      })),
+      renglones: renglones.map((r) => {
+        const comun = {
+          key: r.id_renglon,
+          id_renglon: r.id_renglon,
+          descripcion: r.descripcion,
+          carrera: num(r.carrera),
+          largo: num(r.largo),
+          fuerza_n: num(r.fuerza_n),
+          terminal_carter: r.terminal_carter,
+          terminal_vastago: r.terminal_vastago,
+          cantidad: formatNumero(r.cantidad),
+          precio: formatNumero(conIva ? r.precio_final : r.precio_unitario),
+        };
+        if (!r.a_desarrollar) {
+          return { ...comun, a_desarrollar: false, id_producto: r.id_producto, codigo_nv: r.codigo_nv };
+        }
+        const auto = descripcionDesarrollo(
+          {
+            codigo_base: r.codigo_base,
+            carrera: num(r.carrera),
+            largo: num(r.largo),
+            fuerza_n: num(r.fuerza_n),
+            terminal_carter: r.terminal_carter,
+            terminal_vastago: r.terminal_vastago,
+          },
+          formatNumero
+        );
+        return {
+          ...comun,
+          a_desarrollar: true,
+          id_producto: null,
+          codigo_nv: null,
+          desc_auto: auto === r.descripcion,
+          dev: {
+            base: r.id_producto_base ? (bases.get(r.id_producto_base) ?? null) : null,
+            carrera: txt(r.carrera),
+            largo: txt(r.largo),
+            fuerza: txt(r.fuerza_n),
+            id_tc: r.id_terminal_carter,
+            id_tv: r.id_terminal_vastago,
+            obs_tec: r.observaciones_tecnicas ?? "",
+          },
+        };
+      }),
     };
     return (
       <div className="space-y-4">
         {encabezado}
-        <CotizacionForm key={JSON.stringify(inicial)} inicial={inicial} id={c.id_cotizacion} codigo={c.codigo} esPrueba={c.es_prueba} />
+        <CotizacionForm
+          key={JSON.stringify(inicial)}
+          inicial={inicial}
+          textos={textosPrecios(config)}
+          id={c.id_cotizacion} codigo={c.codigo} esPrueba={c.es_prueba} />
         <Historial entradas={historial} />
       </div>
     );
   }
 
   // Ya salió de Borrador: se muestra la copia congelada (lo que se envió).
-  const { doc, error: errDoc } = await leerDocumento(supabase, id);
+  const [{ doc, error: errDoc }, { data: altasData }, sesion] = await Promise.all([
+    leerDocumento(supabase, id),
+    supabase.schema("ventas").rpc("altas_de_cotizacion", { p_id: id }),
+    obtenerSesion(),
+  ]);
   if (!doc) {
     return <p className="text-sm text-destructive">{errDoc}</p>;
   }
+  const altas = (altasData ?? []) as AltaRenglon[];
+  const conIva = doc.precios_con_iva;
+  const mostrarAltas = altas.length > 0 && ["aprobada", "esperando_alta", "pedido_generado", "convertida"].includes(doc.estado);
 
   return (
     <div className="space-y-4">
@@ -158,6 +245,14 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
           esPrueba={c.es_prueba}
         />
       </section>
+
+      {mostrarAltas && (
+        <AltasCotizacion
+          idCotizacion={c.id_cotizacion}
+          renglones={altas}
+          editable={!!sesion?.puedeEditar && ["aprobada", "esperando_alta"].includes(doc.estado)}
+        />
+      )}
 
       <section className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <Dato titulo="Enviada">
@@ -193,6 +288,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
             <p className="text-mono-label text-[11px] text-muted-foreground">Cliente</p>
             <p className="font-semibold">{doc.cliente.razon_social}</p>
             <p className="text-sm text-muted-foreground">N° de cliente {doc.cliente.codigo}</p>
+            <p className="text-sm text-muted-foreground">Condición IVA: {etiquetaCondicion(doc.condicion_iva)}</p>
           </div>
           <div>
             <p className="text-mono-label text-[11px] text-muted-foreground">Atención</p>
@@ -210,27 +306,50 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
                 <th className="py-2">Código</th>
                 <th className="py-2">Descripción</th>
                 <th className="py-2 text-right">Cant.</th>
-                <th className="py-2 text-right">P. unit.</th>
+                <th className="py-2 text-right">P. unit. ({conIva ? "IVA incl." : "sin IVA"})</th>
                 <th className="py-2 text-right">Subtotal</th>
               </tr>
             </thead>
             <tbody>
-              {doc.renglones.map((r) => (
-                <tr key={r.orden} className="border-b border-hud-line/50">
-                  <td className="py-2 font-mono font-semibold text-hud-cyan">{r.codigo_nv ?? "A desarrollar"}</td>
-                  <td className="py-2">
-                    {r.descripcion}
-                    <span className="block text-xs text-muted-foreground">
-                      {[r.carrera ? `Carrera ${formatNumero(r.carrera)} mm` : null, r.largo ? `Largo ${formatNumero(r.largo)} mm` : null]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </td>
-                  <td className="py-2 text-right tabular-nums">{formatNumero(r.cantidad)}</td>
-                  <td className="py-2 text-right tabular-nums">{formatPesos(r.precio_unitario)}</td>
-                  <td className="py-2 text-right tabular-nums">{formatPesos(r.subtotal)}</td>
-                </tr>
-              ))}
+              {doc.renglones.map((r) => {
+                const p = precioMostrado(r, conIva, doc.iva_pct);
+                const car = r.a_desarrollar ? caracteristicasTexto(r, formatNumero) : "";
+                return (
+                  <tr key={r.orden} className="border-b border-hud-line/50 align-top">
+                    <td className="py-2 font-mono font-semibold">
+                      <span className={r.a_desarrollar && !r.codigo_nv ? "text-hud-warn" : "text-hud-cyan"}>
+                        {codigoMostrado(r)}
+                      </span>
+                      {r.a_desarrollar && r.codigo_nv && (
+                        <span className="block font-sans text-[11px] font-normal text-muted-foreground">
+                          {codigoMostrado(r, true)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2">
+                      {r.descripcion}
+                      <span className="block text-xs text-muted-foreground">
+                        {r.a_desarrollar
+                          ? car
+                          : [r.carrera ? `Carrera ${formatNumero(r.carrera)} mm` : null, r.largo ? `Largo ${formatNumero(r.largo)} mm` : null]
+                              .filter(Boolean)
+                              .join(" · ")}
+                      </span>
+                      {r.a_desarrollar && (r.cambios?.length ?? 0) > 0 && (
+                        <span className="block text-xs text-hud-warn">
+                          Cambia: {r.cambios!.map((x) => NOMBRE_CAMBIO[x] ?? x).join(", ")}
+                        </span>
+                      )}
+                      {r.observaciones_tecnicas && (
+                        <span className="block text-xs text-muted-foreground">Obs. técnicas: {r.observaciones_tecnicas}</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">{formatNumero(r.cantidad)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatPesos(p.unitario)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatPesos(p.subtotal)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -263,9 +382,9 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
             {doc.totales.descuento > 0 && (
               <Linea k={`Descuento ${formatPorcentaje(doc.descuento_pct)}`} v={`- ${formatPesos(doc.totales.descuento)}`} />
             )}
-            <Linea k={`IVA ${formatPorcentaje(doc.iva_pct)}`} v={formatPesos(doc.totales.iva)} />
+            {!conIva && <Linea k={`IVA ${formatPorcentaje(doc.iva_pct)}`} v={formatPesos(doc.totales.iva)} />}
             <div className="flex justify-between border-t border-hud-line-strong pt-2 text-lg font-bold">
-              <span>Total</span>
+              <span>Total{conIva && <span className="ml-1 text-xs font-normal text-muted-foreground">IVA incluido</span>}</span>
               <span className="tabular-nums">{formatPesos(doc.totales.total)}</span>
             </div>
           </div>

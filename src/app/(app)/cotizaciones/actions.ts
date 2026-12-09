@@ -29,13 +29,23 @@ export type CotizacionPayload = {
   observaciones: string;
   descuento_pct: number;
   iva_pct: number;
+  condicion_iva: string;
   es_prueba?: boolean;
   renglones: {
     id_renglon?: string | null;
+    a_desarrollar: boolean;
     id_producto: string | null;
     descripcion: string;
     cantidad: number | null;
-    precio_unitario: number | null;
+    /** Sin IVA para Responsable Inscripto; con IVA incluido para el resto. */
+    precio: number | null;
+    id_producto_base?: string | null;
+    carrera?: number | null;
+    largo?: number | null;
+    fuerza_n?: number | null;
+    id_terminal_carter?: string | null;
+    id_terminal_vastago?: string | null;
+    observaciones_tecnicas?: string | null;
   }[];
 };
 
@@ -61,7 +71,7 @@ export async function enviarPorMail(id: string, destino: string): Promise<Result
   const { doc, error } = await leerDocumento(supabase, id);
   if (!doc) return { ok: false, error: error ?? "La cotización no existe." };
   if (!doc.renglones.length) return { ok: false, error: "La cotización no tiene renglones." };
-  if (!["borrador", "enviada", "vencida", "aprobada"].includes(doc.estado)) {
+  if (!["borrador", "enviada", "vencida", "aprobada", "esperando_alta"].includes(doc.estado)) {
     return { ok: false, error: "Esta cotización ya no se envía." };
   }
 
@@ -167,4 +177,54 @@ export async function darDeBaja(id: string): Promise<Resultado> {
   refrescar(id);
   if (error) return { ok: false, error: mensajeError(error) };
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------
+// Alta de código de un renglón a desarrollar (muestra en Producción)
+// ---------------------------------------------------------------------
+
+/** Paso 1 de la firma: deja una autorización de un solo uso (2 minutos). */
+export async function verificarFirmaVentas(idUsuario: string, pin: string): Promise<Resultado> {
+  if (!/^\d{4}$/.test(pin)) return { ok: false, error: "El PIN son 4 números." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.schema("ventas").rpc("verificar_firma", { p_id_usuario: idUsuario, p_pin: pin });
+  if (error) return { ok: false, error: mensajeError(error) };
+  const r = data as { ok?: boolean; error?: string } | null;
+  if (!r?.ok) return { ok: false, error: r?.error ?? "PIN incorrecto" };
+  return { ok: true };
+}
+
+/** "Solicitar alta de código": crea la muestra en Producción, firmada. */
+export async function solicitarAltaCodigo(
+  idCotizacion: string,
+  idRenglon: string,
+  aplicacion: string,
+  idUsuario: string,
+  pin: string
+): Promise<Resultado<{ muestra: string }>> {
+  const firma = await verificarFirmaVentas(idUsuario, pin);
+  if (!firma.ok) return firma;
+  const supabase = await createClient();
+  const { data, error } = await supabase.schema("ventas").rpc("solicitar_alta_codigo", {
+    p_id_renglon: idRenglon,
+    p_aplicacion: aplicacion,
+    p_firma_usuario: idUsuario,
+    p_firma_pin: pin,
+  });
+  refrescar(idCotizacion);
+  if (error) return { ok: false, error: mensajeError(error) };
+  const r = data as { muestra?: string } | null;
+  const codigo = r?.muestra ?? "la muestra";
+  return { ok: true, datos: { muestra: codigo }, mensaje: `Se creó ${codigo} en Producción.` };
+}
+
+/** Código asignado a mano (desde el catálogo) a un renglón a desarrollar. */
+export async function asignarCodigoRenglon(idCotizacion: string, idRenglon: string, idProducto: string): Promise<Resultado> {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .schema("ventas")
+    .rpc("asignar_codigo_renglon", { p_id_renglon: idRenglon, p_id_producto: idProducto });
+  refrescar(idCotizacion);
+  if (error) return { ok: false, error: mensajeError(error) };
+  return { ok: true, mensaje: "Código asignado." };
 }

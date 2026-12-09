@@ -3,33 +3,61 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { History, Save, Trash2, UserRound } from "lucide-react";
+import { CircleAlert, FlaskConical, History, Info, Save, Tag, Trash2, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFechaISO, formatNumero, formatPesos, leerNumero, redondear2, sumarDias } from "@/lib/formato";
+import {
+  CONDICIONES_IVA,
+  NOMBRE_CAMBIO,
+  descripcionDesarrollo,
+  etiquetaCondicion,
+  finalDesdeNeto,
+  netoDesdeFinal,
+  preciosConIva,
+  type CondicionIva,
+} from "@/lib/cotizaciones";
 import { Buscador } from "./buscador";
 import { AccionesCotizacion } from "./acciones";
 import { guardarCotizacion, type CotizacionPayload } from "./actions";
+import {
+  BotonRearmar,
+  RenglonDesarrollo,
+  cambiosDesarrollo,
+  type DatosDesarrollo,
+  type FichaProducto,
+  type Terminal,
+} from "./renglon-desarrollo";
 
 export type ClienteElegido = { id: string; codigo: string; razon_social: string };
 
 export type RenglonForm = {
   key: string;
   id_renglon?: string | null;
+  a_desarrollar: boolean;
   id_producto: string | null;
   codigo_nv: string | null;
   descripcion: string;
   carrera: number | null;
   largo: number | null;
+  fuerza_n?: number | null;
+  terminal_carter?: string | null;
+  terminal_vastago?: string | null;
   cantidad: string;
+  /** En la base de la condición: sin IVA (RI) o con IVA incluido (el resto). */
   precio: string;
+  /** Solo a desarrollar. */
+  dev?: DatosDesarrollo | null;
+  /** La descripción sigue a las características hasta que se edita a mano. */
+  desc_auto?: boolean;
 };
 
 export type EstadoForm = {
   cliente: ClienteElegido | null;
+  condicion_iva: CondicionIva;
   atencion: string;
   contacto_email: string;
   contacto_telefono: string;
@@ -46,6 +74,9 @@ export type EstadoForm = {
   renglones: RenglonForm[];
 };
 
+/** Textos de "Precios" de Configuración, según la condición. */
+export type TextosPrecios = { sinIva: string; conIva: string };
+
 type Producto = {
   id_producto: string;
   codigo_nv: string;
@@ -55,29 +86,78 @@ type Producto = {
   fuerza_n: number | null;
   terminal_carter: string | null;
   terminal_vastago: string | null;
+  en_desarrollo: string | null;
 };
 type Cliente = { id_cliente: string; codigo: string; razon_social: string; ciudad: string | null };
 type Contacto = { id_contacto: string; nombre: string; email: string | null; telefono: string | null };
-type UltimoPrecio = { codigo_nv: string; precio_unitario: number; fecha: string; cotizacion: string; estado: string };
+type UltimoPrecio = {
+  codigo_nv: string;
+  precio_unitario: number;
+  precio_final: number;
+  fecha: string;
+  cotizacion: string;
+  estado: string;
+};
+type PrecioLista = { codigo_nv: string; lista: string; precio_neto: number; precio_final: number };
+type InfoCondicion = { condicion_iva: CondicionIva; origen: "cargada" | "facturas" | "sin_dato"; detalle: string };
+type Sugerencias = { lista: string | null; descuento_pct: number | null; hay_precios: boolean };
+type AvisoConversion = { titulo: string; filas: { renglon: string; antes: string; despues: string }[] };
 
 let contadorKey = 0;
 const nuevaKey = () => `n${++contadorKey}-${Date.now()}`;
+
+const aTexto = (n: number) => formatNumero(redondear2(n));
+const desarrolloVacio = (): DatosDesarrollo => ({
+  base: null,
+  carrera: "",
+  largo: "",
+  fuerza: "",
+  id_tc: null,
+  id_tv: null,
+  obs_tec: "",
+});
 
 /** Qué se compara para saber si hay cambios sin guardar. */
 function huella(f: EstadoForm) {
   return JSON.stringify({
     ...f,
-    renglones: f.renglones.map((r) => [r.id_renglon, r.id_producto, r.descripcion, r.cantidad, r.precio]),
+    renglones: f.renglones.map((r) => [
+      r.id_renglon,
+      r.a_desarrollar,
+      r.id_producto,
+      r.descripcion,
+      r.cantidad,
+      r.precio,
+      r.dev ? { ...r.dev, base: r.dev.base?.id_producto ?? null } : null,
+    ]),
   });
+}
+
+/** Descripción automática de un renglón a desarrollar. */
+function descAuto(d: DatosDesarrollo, terminales: Terminal[]) {
+  const cod = (id: string | null) => terminales.find((t) => t.id_terminal === id)?.codigo ?? null;
+  return descripcionDesarrollo(
+    {
+      codigo_base: d.base?.codigo_nv ?? null,
+      carrera: leerNumero(d.carrera),
+      largo: leerNumero(d.largo),
+      fuerza_n: leerNumero(d.fuerza),
+      terminal_carter: cod(d.id_tc),
+      terminal_vastago: cod(d.id_tv),
+    },
+    formatNumero
+  );
 }
 
 export function CotizacionForm({
   inicial,
+  textos,
   id,
   codigo,
   esPrueba = false,
 }: {
   inicial: EstadoForm;
+  textos: TextosPrecios;
   id?: string;
   codigo?: string;
   esPrueba?: boolean;
@@ -89,11 +169,24 @@ export function CotizacionForm({
   const [pendiente, iniciar] = useTransition();
   const [contactos, setContactos] = useState<Contacto[]>([]);
   const [ultimos, setUltimos] = useState<Record<string, UltimoPrecio>>({});
+  const [lista, setLista] = useState<Record<string, PrecioLista>>({});
+  const [infoCond, setInfoCond] = useState<InfoCondicion | null>(null);
+  const [sug, setSug] = useState<Sugerencias | null>(null);
+  const [terminales, setTerminales] = useState<Terminal[]>([]);
+  const [coinciden, setCoinciden] = useState<Record<string, string[]>>({});
+  const [aviso, setAviso] = useState<AvisoConversion | null>(null);
   const precioRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const enfocar = useRef<string | null>(null);
+  // El estado más reciente, para lo que corre después de un await.
+  const ultimo = useRef(f);
+  useEffect(() => {
+    ultimo.current = f;
+  });
 
   const sucio = huella(f) !== guardado;
   const set = <K extends keyof EstadoForm>(k: K, v: EstadoForm[K]) => setF((p) => ({ ...p, [k]: v }));
+  const conIva = preciosConIva(f.condicion_iva);
+  const ivaPct = leerNumero(f.iva_pct) ?? 0;
 
   // Fecha de entrega = fecha + plazo (se recalcula al cambiar fecha o plazo;
   // después se puede editar a mano).
@@ -104,6 +197,53 @@ export function CotizacionForm({
       if (n.fecha && plazo !== null) n.fecha_entrega = sumarDias(n.fecha, plazo);
       return n;
     });
+  }
+
+  /**
+   * Cambio de condición de IVA: los precios pasan a la otra base (sin IVA ↔
+   * con IVA), el texto de "Precios" se cambia si era el de Configuración y se
+   * muestra cómo quedó cada precio.
+   */
+  function cambiarCondicion(nueva: CondicionIva, motivo?: string) {
+    const p = ultimo.current;
+    if (p.condicion_iva === nueva) return;
+    const antesCon = preciosConIva(p.condicion_iva);
+    const despuesCon = preciosConIva(nueva);
+    const iva = leerNumero(p.iva_pct) ?? 0;
+    const filas: AvisoConversion["filas"] = [];
+    const precios: Record<string, string> = {};
+    let texto = p.texto_precios;
+    if (antesCon !== despuesCon) {
+      p.renglones.forEach((r, i) => {
+        const v = leerNumero(r.precio);
+        if (v === null) return;
+        const nuevo = despuesCon ? finalDesdeNeto(v, iva) : netoDesdeFinal(v, iva);
+        precios[r.key] = aTexto(nuevo);
+        filas.push({
+          renglon: `${i + 1}. ${r.codigo_nv ?? "A desarrollar"}`,
+          antes: `${formatPesos(v)} ${antesCon ? "IVA incl." : "+ IVA"}`,
+          despues: `${formatPesos(nuevo)} ${despuesCon ? "IVA incl." : "+ IVA"}`,
+        });
+      });
+      const viejo = antesCon ? textos.conIva : textos.sinIva;
+      if (!texto.trim() || texto.trim() === viejo.trim()) texto = despuesCon ? textos.conIva : textos.sinIva;
+    }
+    setF((x) => ({
+      ...x,
+      condicion_iva: nueva,
+      texto_precios: texto,
+      renglones: x.renglones.map((r) => (r.key in precios ? { ...r, precio: precios[r.key] } : r)),
+    }));
+    setAviso(
+      filas.length
+        ? {
+            titulo: `${motivo ?? "Condición cambiada"}: ${etiquetaCondicion(p.condicion_iva)} → ${etiquetaCondicion(nueva)}. ${
+              despuesCon ? "Los precios ahora llevan el IVA incluido." : "Los precios ahora son sin IVA (el IVA va aparte)."
+            }`,
+            filas,
+          }
+        : null
+    );
   }
 
   // Contactos del cliente (public.contactos) para completar "Atención".
@@ -125,7 +265,38 @@ export function CotizacionForm({
     };
   }, [idCliente, supabase]);
 
-  // Último precio cotizado a este cliente por cada código.
+  // Condición de IVA (de dónde sale) y lista / descuento del Dragon.
+  useEffect(() => {
+    if (!idCliente) return;
+    let vigente = true;
+    Promise.all([
+      supabase.schema("ventas").rpc("condicion_iva_cliente", { p_id_cliente: idCliente }),
+      supabase.schema("ventas").rpc("sugerencias_cliente", { p_id_cliente: idCliente }),
+    ]).then(([c, s]) => {
+      if (!vigente) return;
+      setInfoCond((((c.data ?? []) as InfoCondicion[])[0] as InfoCondicion | undefined) ?? null);
+      setSug((s.data as Sugerencias | null) ?? null);
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [idCliente, supabase]);
+
+  // Terminales para los renglones a desarrollar.
+  useEffect(() => {
+    let vigente = true;
+    supabase
+      .schema("ventas")
+      .rpc("terminales")
+      .then(({ data }: { data: unknown[] | null }) => {
+        if (vigente) setTerminales((data ?? []) as Terminal[]);
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [supabase]);
+
+  // Último precio cotizado a este cliente y precio de su lista, por código.
   const codigos = useMemo(
     () => [...new Set(f.renglones.map((r) => r.codigo_nv).filter(Boolean))].sort().join("|"),
     [f.renglones]
@@ -133,19 +304,25 @@ export function CotizacionForm({
   useEffect(() => {
     if (!idCliente || !codigos) return;
     let vigente = true;
-    supabase
-      .schema("ventas")
-      .rpc("ultimos_precios", { p_id_cliente: idCliente, p_codigos: codigos.split("|"), p_excluir: id ?? null })
-      .then(({ data }: { data: unknown[] | null }) => {
-        if (!vigente) return;
-        const mapa: Record<string, UltimoPrecio> = {};
-        for (const u of (data ?? []) as UltimoPrecio[]) mapa[u.codigo_nv] = u;
-        setUltimos(mapa);
-      });
+    const lista = codigos.split("|");
+    Promise.all([
+      supabase.schema("ventas").rpc("ultimos_precios", { p_id_cliente: idCliente, p_codigos: lista, p_excluir: id ?? null }),
+      sug?.hay_precios
+        ? supabase.schema("ventas").rpc("precios_lista", { p_id_cliente: idCliente, p_codigos: lista })
+        : Promise.resolve({ data: [] as unknown[] }),
+    ]).then(([u, l]) => {
+      if (!vigente) return;
+      const mapa: Record<string, UltimoPrecio> = {};
+      for (const x of (u.data ?? []) as UltimoPrecio[]) mapa[x.codigo_nv] = x;
+      setUltimos(mapa);
+      const mapaL: Record<string, PrecioLista> = {};
+      for (const x of (l.data ?? []) as PrecioLista[]) mapaL[x.codigo_nv] = x;
+      setLista(mapaL);
+    });
     return () => {
       vigente = false;
     };
-  }, [idCliente, codigos, id, supabase]);
+  }, [idCliente, codigos, id, supabase, sug?.hay_precios]);
 
   // Al agregar un artículo, el cursor va al precio del renglón nuevo.
   useEffect(() => {
@@ -180,7 +357,20 @@ export function CotizacionForm({
     [supabase]
   );
 
+  async function elegirCliente(c: Cliente) {
+    setContactos([]);
+    set("cliente", { id: c.id_cliente, codigo: c.codigo, razon_social: c.razon_social });
+    // Precarga la condición de IVA: la elegida antes o la deducida de sus facturas.
+    const { data } = await supabase.schema("ventas").rpc("condicion_iva_cliente", { p_id_cliente: c.id_cliente });
+    const info = ((data ?? []) as InfoCondicion[])[0];
+    if (info) cambiarCondicion(info.condicion_iva, "Condición del cliente");
+  }
+
   function agregarProducto(p: Producto) {
+    if (p.en_desarrollo) {
+      toast.error(`${p.codigo_nv}: ${p.en_desarrollo}. Todavía no se puede cotizar como código: agregalo "a desarrollar".`);
+      return;
+    }
     const key = nuevaKey();
     setF((prev) => ({
       ...prev,
@@ -188,11 +378,15 @@ export function CotizacionForm({
         ...prev.renglones,
         {
           key,
+          a_desarrollar: false,
           id_producto: p.id_producto,
           codigo_nv: p.codigo_nv,
           descripcion: p.descripcion,
           carrera: p.carrera,
           largo: p.largo,
+          fuerza_n: p.fuerza_n,
+          terminal_carter: p.terminal_carter,
+          terminal_vastago: p.terminal_vastago,
           cantidad: "1",
           precio: "",
         },
@@ -201,20 +395,85 @@ export function CotizacionForm({
     enfocar.current = key;
   }
 
+  function agregarDesarrollo() {
+    const dev = desarrolloVacio();
+    setF((prev) => ({
+      ...prev,
+      renglones: [
+        ...prev.renglones,
+        {
+          key: nuevaKey(),
+          a_desarrollar: true,
+          id_producto: null,
+          codigo_nv: null,
+          descripcion: descAuto(dev, terminales),
+          carrera: null,
+          largo: null,
+          cantidad: "1",
+          precio: "",
+          dev,
+          desc_auto: true,
+        },
+      ],
+    }));
+  }
+
   function cambiarRenglon(key: string, cambios: Partial<RenglonForm>) {
     setF((p) => ({ ...p, renglones: p.renglones.map((r) => (r.key === key ? { ...r, ...cambios } : r)) }));
   }
 
+  function cambiarDesarrollo(key: string, dev: DatosDesarrollo) {
+    setF((p) => ({
+      ...p,
+      renglones: p.renglones.map((r) =>
+        r.key === key ? { ...r, dev, descripcion: r.desc_auto ? descAuto(dev, terminales) : r.descripcion } : r
+      ),
+    }));
+  }
+
+  /** "Usar este código": el renglón deja de ser a desarrollar. */
+  function usarCodigo(key: string, p: FichaProducto) {
+    setF((prev) => ({
+      ...prev,
+      renglones: prev.renglones.map((r) =>
+        r.key === key
+          ? {
+              ...r,
+              a_desarrollar: false,
+              id_producto: p.id_producto,
+              codigo_nv: p.codigo_nv,
+              descripcion: p.descripcion,
+              carrera: p.carrera,
+              largo: p.largo,
+              fuerza_n: p.fuerza_n,
+              terminal_carter: p.terminal_carter,
+              terminal_vastago: p.terminal_vastago,
+              dev: null,
+              desc_auto: false,
+            }
+          : r
+      ),
+    }));
+    setCoinciden((c) => ({ ...c, [key]: [] }));
+    toast.success(`Renglón pasado al código ${p.codigo_nv}.`);
+  }
+
   // Totales en pantalla (mismo cálculo que la base; lo que vale es lo guardado).
+  // Responsable Inscripto: subtotal sin IVA + IVA. El resto: IVA incluido.
   const totales = useMemo(() => {
     const subtotal = redondear2(
       f.renglones.reduce((s, r) => s + redondear2((leerNumero(r.cantidad) ?? 0) * (leerNumero(r.precio) ?? 0)), 0)
     );
     const descuento = redondear2((subtotal * (leerNumero(f.descuento_pct) ?? 0)) / 100);
+    if (conIva) {
+      const total = redondear2(subtotal - descuento);
+      const neto = netoDesdeFinal(total, ivaPct);
+      return { subtotal, descuento, neto, iva: redondear2(total - neto), total };
+    }
     const neto = redondear2(subtotal - descuento);
-    const iva = redondear2((neto * (leerNumero(f.iva_pct) ?? 0)) / 100);
+    const iva = redondear2((neto * ivaPct) / 100);
     return { subtotal, descuento, neto, iva, total: redondear2(neto + iva) };
-  }, [f.renglones, f.descuento_pct, f.iva_pct]);
+  }, [f.renglones, f.descuento_pct, ivaPct, conIva]);
 
   const validaHasta = f.fecha && leerNumero(f.validez_dias) !== null ? sumarDias(f.fecha, leerNumero(f.validez_dias)!) : "";
 
@@ -223,9 +482,26 @@ export function CotizacionForm({
       toast.error("Elegí un cliente.");
       return false;
     }
+    // Antes de guardar un renglón a desarrollar, avisa si ya hay códigos que cumplen.
+    const repetidos = f.renglones
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => r.a_desarrollar && (coinciden[r.key]?.length ?? 0) > 0);
+    if (repetidos.length) {
+      const texto = repetidos
+        .map(({ r, i }) => `Renglón ${i + 1}: ${coinciden[r.key].slice(0, 5).join(", ")}`)
+        .join("\n");
+      if (
+        !window.confirm(
+          `Ya hay códigos que cumplen estas medidas:\n${texto}\n\n¿Guardar igual como "a desarrollar"? (Cancelar para revisar y usar uno de esos códigos.)`
+        )
+      ) {
+        return false;
+      }
+    }
     const payload: CotizacionPayload = {
       id_cotizacion: id ?? null,
       id_cliente: f.cliente.id,
+      condicion_iva: f.condicion_iva,
       atencion: f.atencion,
       contacto_email: f.contacto_email,
       contacto_telefono: f.contacto_telefono,
@@ -237,22 +513,42 @@ export function CotizacionForm({
       texto_precios: f.texto_precios,
       observaciones: f.observaciones,
       descuento_pct: leerNumero(f.descuento_pct) ?? 0,
-      iva_pct: leerNumero(f.iva_pct) ?? 0,
+      iva_pct: ivaPct,
       // En una cotización ya creada, "prueba" se cambia con su propio interruptor.
       es_prueba: id ? undefined : f.es_prueba,
-      renglones: f.renglones.map((r) => ({
-        id_renglon: r.id_renglon ?? null,
-        id_producto: r.id_producto,
-        descripcion: r.descripcion,
-        cantidad: leerNumero(r.cantidad),
-        precio_unitario: leerNumero(r.precio),
-      })),
+      renglones: f.renglones.map((r) =>
+        r.a_desarrollar && r.dev
+          ? {
+              id_renglon: r.id_renglon ?? null,
+              a_desarrollar: true,
+              id_producto: null,
+              descripcion: r.descripcion,
+              cantidad: leerNumero(r.cantidad),
+              precio: leerNumero(r.precio),
+              id_producto_base: r.dev.base?.id_producto ?? null,
+              carrera: leerNumero(r.dev.carrera),
+              largo: leerNumero(r.dev.largo),
+              fuerza_n: leerNumero(r.dev.fuerza),
+              id_terminal_carter: r.dev.id_tc,
+              id_terminal_vastago: r.dev.id_tv,
+              observaciones_tecnicas: r.dev.obs_tec,
+            }
+          : {
+              id_renglon: r.id_renglon ?? null,
+              a_desarrollar: false,
+              id_producto: r.id_producto,
+              descripcion: r.descripcion,
+              cantidad: leerNumero(r.cantidad),
+              precio: leerNumero(r.precio),
+            }
+      ),
     };
     const r = await guardarCotizacion(payload);
     if (!r.ok || !r.datos) {
       toast.error(r.ok ? "No se pudo guardar." : r.error);
       return false;
     }
+    setAviso(null);
     if (!id) {
       setGuardado(huella(f));
       toast.success("Cotización creada.");
@@ -270,6 +566,9 @@ export function CotizacionForm({
     });
   }
 
+  const sufijo = conIva ? "IVA incl." : "+ IVA";
+  const precioBase = (neto: number, final: number) => (conIva ? final : neto);
+
   return (
     <div className="space-y-5">
       {/* Cliente */}
@@ -281,7 +580,15 @@ export function CotizacionForm({
               <span className="font-mono text-sm text-hud-cyan">{f.cliente.codigo}</span>{" "}
               <span className="font-semibold">{f.cliente.razon_social}</span>
             </p>
-            <Button variant="ghost" size="sm" onClick={() => set("cliente", null)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                set("cliente", null);
+                setInfoCond(null);
+                setSug(null);
+              }}
+            >
               Cambiar
             </Button>
           </div>
@@ -297,14 +604,34 @@ export function CotizacionForm({
                 {c.ciudad && <span className="text-muted-foreground"> · {c.ciudad}</span>}
               </span>
             )}
-            onElegir={(c) => {
-              setContactos([]);
-              set("cliente", { id: c.id_cliente, codigo: c.codigo, razon_social: c.razon_social });
-            }}
+            onElegir={elegirCliente}
           />
         )}
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div className="space-y-1">
+            <Label htmlFor="condicion_iva">Condición de IVA</Label>
+            <select
+              id="condicion_iva"
+              value={f.condicion_iva}
+              onChange={(e) => cambiarCondicion(e.target.value as CondicionIva)}
+              className="h-9 w-full rounded-md border border-input bg-input/30 px-2 text-sm"
+            >
+              {CONDICIONES_IVA.map((c) => (
+                <option key={c.valor} value={c.valor}>
+                  {c.etiqueta}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-muted-foreground">
+              {conIva ? "Precios con IVA incluido, sin línea de IVA." : "Precios sin IVA, más la línea de IVA."}
+            </p>
+            {infoCond && infoCond.origen !== "cargada" && (
+              <p className="flex items-start gap-1 text-[11px] text-hud-warn">
+                <CircleAlert className="mt-px size-3 shrink-0" /> {infoCond.detalle}
+              </p>
+            )}
+          </div>
           <div className="space-y-1">
             <Label htmlFor="atencion">Atención (contacto)</Label>
             <Input id="atencion" value={f.atencion} onChange={(e) => set("atencion", e.target.value)} />
@@ -348,6 +675,27 @@ export function CotizacionForm({
                 <UserRound className="size-3" /> {c.nombre}
               </button>
             ))}
+          </div>
+        )}
+        {f.cliente && sug && (sug.lista || sug.descuento_pct !== null) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Tag className="size-3.5" /> Del Dragon:
+            {sug.lista && (
+              <span className="rounded border border-hud-line px-2 py-0.5">
+                Lista {sug.lista}
+                {!sug.hay_precios && " (sin precios cargados)"}
+              </span>
+            )}
+            {sug.descuento_pct !== null && (
+              <button
+                type="button"
+                className="rounded border border-hud-cyan/50 px-2 py-0.5 text-hud-cyan hover:bg-hud-cyan-soft/40"
+                title="Usar este descuento"
+                onClick={() => set("descuento_pct", formatNumero(sug.descuento_pct))}
+              >
+                Descuento habitual {formatNumero(sug.descuento_pct)} %
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -427,16 +775,48 @@ export function CotizacionForm({
 
       {/* Renglones */}
       <section className="space-y-3 rounded-md border border-hud-line bg-hud-panel p-4">
-        <p className="text-mono-label text-xs font-bold text-muted-foreground">Renglones</p>
+        <p className="text-mono-label text-xs font-bold text-muted-foreground">
+          Renglones{" "}
+          <span className="font-normal normal-case tracking-normal">
+            · precios {conIva ? "con IVA incluido" : "sin IVA"} ({etiquetaCondicion(f.condicion_iva)})
+          </span>
+        </p>
+
+        {aviso && (
+          <div className="space-y-2 rounded-md border border-hud-warn/50 bg-hud-warn/10 p-3 text-sm">
+            <div className="flex items-start justify-between gap-2">
+              <p className="flex items-start gap-1.5 font-semibold text-hud-warn">
+                <Info className="mt-0.5 size-4 shrink-0" /> {aviso.titulo}
+              </p>
+              <Button variant="ghost" size="sm" onClick={() => setAviso(null)}>
+                Entendido
+              </Button>
+            </div>
+            <table className="text-xs">
+              <tbody>
+                {aviso.filas.map((x) => (
+                  <tr key={x.renglon}>
+                    <td className="pr-4 font-mono">{x.renglon}</td>
+                    <td className="pr-2 text-muted-foreground tabular-nums">{x.antes}</td>
+                    <td className="pr-2">→</td>
+                    <td className="font-semibold tabular-nums">{x.despues}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-xs text-muted-foreground">Se graba al guardar. Revisá que los precios queden redondos.</p>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-sm">
             <thead>
               <tr className="text-mono-label text-left text-[11px] text-muted-foreground">
                 <th className="w-8 py-1">#</th>
-                <th className="w-28 py-1">Código</th>
+                <th className="w-32 py-1">Código</th>
                 <th className="py-1">Descripción</th>
                 <th className="w-24 py-1 text-right">Cant.</th>
-                <th className="w-40 py-1 text-right">P. unitario</th>
+                <th className="w-44 py-1 text-right">P. unitario ({sufijo})</th>
                 <th className="w-32 py-1 text-right">Subtotal</th>
                 <th className="w-10" />
               </tr>
@@ -445,23 +825,58 @@ export function CotizacionForm({
               {f.renglones.map((r, i) => {
                 const sub = redondear2((leerNumero(r.cantidad) ?? 0) * (leerNumero(r.precio) ?? 0));
                 const ultimo = r.codigo_nv ? ultimos[r.codigo_nv] : undefined;
+                const deLista = r.codigo_nv ? lista[r.codigo_nv] : undefined;
+                const cambios = r.dev ? cambiosDesarrollo(r.dev) : [];
                 const medidas = [
                   r.carrera ? `Carrera ${formatNumero(r.carrera)} mm` : null,
                   r.largo ? `Largo ${formatNumero(r.largo)} mm` : null,
+                  r.fuerza_n ? `${formatNumero(r.fuerza_n)} N` : null,
+                  r.terminal_carter || r.terminal_vastago
+                    ? `Terminales ${r.terminal_carter ?? "—"} / ${r.terminal_vastago ?? "—"}`
+                    : null,
                 ]
                   .filter(Boolean)
                   .join(" · ");
                 return (
                   <tr key={r.key} className="border-t border-hud-line/60 align-top">
                     <td className="py-2 text-muted-foreground">{i + 1}</td>
-                    <td className="py-2 font-mono font-semibold text-hud-cyan">{r.codigo_nv ?? "A desarrollar"}</td>
+                    <td className="py-2 font-mono font-semibold">
+                      {r.a_desarrollar ? (
+                        <span className="text-hud-warn">
+                          {r.dev?.base ? `Desarrollo s/ ${r.dev.base.codigo_nv}` : "A DESARROLLAR"}
+                          {cambios.length > 0 && (
+                            <span className="block font-sans text-[11px] font-normal">
+                              Cambia: {cambios.map((c) => NOMBRE_CAMBIO[c] ?? c).join(", ")}
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-hud-cyan">{r.codigo_nv}</span>
+                      )}
+                    </td>
                     <td className="py-2 pr-3">
                       <Input
                         value={r.descripcion}
-                        onChange={(e) => cambiarRenglon(r.key, { descripcion: e.target.value })}
+                        onChange={(e) => cambiarRenglon(r.key, { descripcion: e.target.value, desc_auto: false })}
                         className="h-8"
                       />
-                      {medidas && <p className="mt-1 text-xs text-muted-foreground">{medidas}</p>}
+                      {r.a_desarrollar && r.dev && !r.desc_auto && (
+                        <BotonRearmar
+                          onClick={() =>
+                            cambiarRenglon(r.key, { desc_auto: true, descripcion: descAuto(r.dev!, terminales) })
+                          }
+                        />
+                      )}
+                      {!r.a_desarrollar && medidas && <p className="mt-1 text-xs text-muted-foreground">{medidas}</p>}
+                      {r.a_desarrollar && r.dev && (
+                        <RenglonDesarrollo
+                          datos={r.dev}
+                          terminales={terminales}
+                          onCambiar={(d) => cambiarDesarrollo(r.key, d)}
+                          onUsarCodigo={(p) => usarCodigo(r.key, p)}
+                          onSugerencias={(cods) => setCoinciden((c) => ({ ...c, [r.key]: cods }))}
+                        />
+                      )}
                     </td>
                     <td className="py-2 pl-2">
                       <Input
@@ -488,11 +903,29 @@ export function CotizacionForm({
                           className="mt-1 flex w-full items-center justify-end gap-1 text-right text-[11px] text-hud-warn hover:underline"
                           title={`Cotizado el ${formatFechaISO(ultimo.fecha)} en ${ultimo.cotizacion}. Click para usarlo.`}
                           onClick={() =>
-                            cambiarRenglon(r.key, { precio: String(ultimo.precio_unitario).replace(".", ",") })
+                            cambiarRenglon(r.key, {
+                              precio: aTexto(precioBase(Number(ultimo.precio_unitario), Number(ultimo.precio_final))),
+                            })
                           }
                         >
                           <History className="size-3" />
-                          Último: {formatPesos(ultimo.precio_unitario)} ({ultimo.cotizacion})
+                          Último: {formatPesos(precioBase(Number(ultimo.precio_unitario), Number(ultimo.precio_final)))} (
+                          {ultimo.cotizacion})
+                        </button>
+                      )}
+                      {deLista && (
+                        <button
+                          type="button"
+                          className="mt-1 flex w-full items-center justify-end gap-1 text-right text-[11px] text-hud-cyan hover:underline"
+                          title={`Precio de la lista ${deLista.lista} del Dragon. Click para usarlo.`}
+                          onClick={() =>
+                            cambiarRenglon(r.key, {
+                              precio: aTexto(precioBase(Number(deLista.precio_neto), Number(deLista.precio_final))),
+                            })
+                          }
+                        >
+                          <Tag className="size-3" />
+                          Lista {deLista.lista}: {formatPesos(precioBase(Number(deLista.precio_neto), Number(deLista.precio_final)))}
                         </button>
                       )}
                     </td>
@@ -513,29 +946,37 @@ export function CotizacionForm({
             </tbody>
           </table>
         </div>
-        <Buscador<Producto>
-          placeholder="Agregar artículo: código NV o descripción…"
-          buscar={buscarProductos}
-          clave={(p) => p.id_producto}
-          render={(p) => (
-            <span className="block">
-              <span className="font-mono font-semibold text-hud-cyan">{p.codigo_nv}</span> {p.descripcion}
-              <span className="block text-xs text-muted-foreground">
-                {[
-                  p.carrera ? `Carrera ${formatNumero(p.carrera)}` : null,
-                  p.largo ? `Largo ${formatNumero(p.largo)}` : null,
-                  p.fuerza_n ? `${formatNumero(p.fuerza_n)} N` : null,
-                  p.terminal_carter || p.terminal_vastago
-                    ? `Terminales: ${p.terminal_carter ?? "—"} / ${p.terminal_vastago ?? "—"}`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </span>
-          )}
-          onElegir={agregarProducto}
-        />
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="min-w-[280px] flex-1">
+            <Buscador<Producto>
+              placeholder="Agregar artículo: código NV o descripción…"
+              buscar={buscarProductos}
+              clave={(p) => p.id_producto}
+              render={(p) => (
+                <span className="block">
+                  <span className="font-mono font-semibold text-hud-cyan">{p.codigo_nv}</span> {p.descripcion}
+                  {p.en_desarrollo && <span className="ml-2 text-xs text-hud-warn">{p.en_desarrollo}</span>}
+                  <span className="block text-xs text-muted-foreground">
+                    {[
+                      p.carrera ? `Carrera ${formatNumero(p.carrera)}` : null,
+                      p.largo ? `Largo ${formatNumero(p.largo)}` : null,
+                      p.fuerza_n ? `${formatNumero(p.fuerza_n)} N` : null,
+                      p.terminal_carter || p.terminal_vastago
+                        ? `Terminales: ${p.terminal_carter ?? "—"} / ${p.terminal_vastago ?? "—"}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+              )}
+              onElegir={agregarProducto}
+            />
+          </div>
+          <Button variant="outline" onClick={agregarDesarrollo}>
+            <FlaskConical className="size-4" /> Agregar producto a desarrollar
+          </Button>
+        </div>
 
         <div className="ml-auto w-full max-w-xs space-y-1 pt-2 text-sm">
           <div className="flex justify-between">
@@ -548,12 +989,14 @@ export function CotizacionForm({
               <span className="tabular-nums">- {formatPesos(totales.descuento)}</span>
             </div>
           )}
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">IVA {formatNumero(leerNumero(f.iva_pct))} %</span>
-            <span className="tabular-nums">{formatPesos(totales.iva)}</span>
-          </div>
+          {!conIva && (
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">IVA {formatNumero(ivaPct)} %</span>
+              <span className="tabular-nums">{formatPesos(totales.iva)}</span>
+            </div>
+          )}
           <div className="flex justify-between border-t border-hud-line-strong pt-2 text-lg font-bold">
-            <span>Total</span>
+            <span>Total{conIva && <span className="ml-1 text-xs font-normal text-muted-foreground">IVA incluido</span>}</span>
             <span className="tabular-nums">{formatPesos(totales.total)}</span>
           </div>
         </div>
