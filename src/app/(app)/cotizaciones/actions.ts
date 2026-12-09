@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/sesion";
 import { generarPdfCotizacion, nombreArchivoPdf } from "@/lib/pdf/cotizacion-pdf";
@@ -52,7 +53,14 @@ export type CotizacionPayload = {
 
 const ESTADOS_ENVIABLES = ["borrador", "enviada", "vencida", "aprobada", "esperando_alta"];
 const BUCKET_PDF = "cotizaciones-pdf";
-const LINK_DIAS = 30;
+
+/** https://ventas.resortesnv.com.ar (o el dominio desde donde se usa la app). */
+async function origenApp(): Promise<string> {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "ventas.resortesnv.com.ar";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
 
 function refrescar(id?: string) {
   revalidatePath("/cotizaciones");
@@ -159,12 +167,12 @@ export async function prepararWhatsapp(
   const ruta = `${id}/${doc.codigo}-${Date.now()}.pdf`;
   const subida = await admin.storage.from(BUCKET_PDF).upload(ruta, pdf, { contentType: "application/pdf" });
   if (subida.error) return { ok: false, error: `No se pudo guardar el PDF: ${subida.error.message}` };
-  // El link abre el PDF en el navegador (desde ahí se descarga). Sin login.
-  const firmado = await admin.storage.from(BUCKET_PDF).createSignedUrl(ruta, LINK_DIAS * 24 * 60 * 60);
-  if (firmado.error || !firmado.data) {
-    return { ok: false, error: `El PDF se guardó pero no se pudo armar el link: ${firmado.error?.message ?? "sin datos"}` };
-  }
-  const url = firmado.data.signedUrl;
+  // Link corto en nuestro dominio (/c/COT-0001-xxxxxxxxxx): abre el PDF sin login.
+  const { data: token, error: errLink } = await supabase
+    .schema("ventas")
+    .rpc("crear_link_pdf", { p_id: id, p_ruta: ruta });
+  if (errLink || !token) return { ok: false, error: `El PDF se guardó pero no se pudo armar el link: ${mensajeError(errLink)}` };
+  const url = `${await origenApp()}/c/${token as string}`;
   return { ok: true, datos: { texto: textoWhatsapp(doc, url), link: linkWhatsapp(doc, url), nombre: nombreArchivoPdf(doc) } };
 }
 

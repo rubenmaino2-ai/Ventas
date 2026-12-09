@@ -235,7 +235,11 @@ Además: **Anulada** (migración `20261209000012`).
   sistema con el PDF + texto y, recién al compartir, `registrar_envio`
   (Borrador → Enviada). Si no, registra el envío, sube el PDF al bucket
   privado `cotizaciones-pdf` (cliente service_role, `{id}/{COT}-{ts}.pdf`) y
-  abre `wa.me` con un link firmado que vence a los 30 días (sin login).
+  abre `wa.me` con un **link corto** en nuestro dominio:
+  `https://ventas.resortesnv.com.ar/c/COT-0001-xxxxxxxxxx` (migración
+  `20261209000013`: `ventas.links_pdf`, `crear_link_pdf` arma el token,
+  `link_pdf` solo service_role). La ruta pública `src/app/c/[token]/route.ts`
+  (proxy.ts la deja pasar sin login) devuelve el PDF; vence a los 30 días.
 - Cierre del PDF y del mail: "Quedamos a la espera de su confirmación.
   ¡Muchas gracias!".
 
@@ -278,4 +282,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261209000010/011 · Listas de precios, situación fiscal y descuento del Dragon (aplicadas 09/12/2026)
 - [x] Seguimiento comercial (avisos, ficha del cliente, tasa de aprobación)
 - [x] 20261209000012 · Eliminar / Anular, numeración sin reutilizar, WhatsApp con PDF (aplicada 09/12/2026)
+- [x] 20261209000013 · Link corto al PDF de WhatsApp (aplicada 09/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

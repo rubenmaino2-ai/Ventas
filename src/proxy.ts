@@ -59,6 +59,8 @@ async function puertas(request: NextRequest): Promise<NextResponse> {
   // Las rutas /api/ validan quién llama por su cuenta (sesión o token del
   // script de importación) y contestan JSON: nunca redirigir al login.
   if (pathname.startsWith("/api/")) return supabaseResponse;
+  // Link corto y público al PDF compartido por WhatsApp (/c/COT-0001-xxxx).
+  if (pathname.startsWith("/c/")) return supabaseResponse;
 
   const esPublica = RUTAS_PUBLICAS.includes(pathname);
 
