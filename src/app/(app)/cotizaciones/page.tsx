@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/sesion";
 import { ESTADOS } from "@/lib/cotizaciones";
 import { formatFechaISO, formatPesos } from "@/lib/formato";
-import { claveDiaActual } from "@/lib/fechas";
+import { claveDiaActual, formatFechaHora } from "@/lib/fechas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,7 +26,22 @@ type Fila = {
   pedido_nro: string | null;
   id_cliente: string;
   pendientes_alta: number;
+  motivo_anulacion: string | null;
 };
+
+type Eliminada = {
+  fecha: string;
+  codigo: string;
+  estado: string;
+  cliente_codigo: string | null;
+  cliente_razon_social: string | null;
+  total: number | null;
+  es_prueba: boolean;
+  usuario: string;
+};
+
+/** Valor del filtro de estado que muestra las eliminadas (vienen del historial). */
+const ELIMINADAS = "eliminadas";
 
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 
@@ -39,13 +54,14 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
   // Vencidas y convertidas al día (además del pg_cron cada 15 minutos).
   await supabase.schema("ventas").rpc("actualizar_estados");
 
+  const verEliminadas = f.estado === ELIMINADAS;
   let consulta = supabase
     .schema("ventas")
     .from("cotizaciones_lista")
     .select("*")
     .order("numero", { ascending: false })
     .limit(300);
-  if (f.estado) consulta = consulta.eq("estado", f.estado);
+  if (f.estado && !verEliminadas) consulta = consulta.eq("estado", f.estado);
   if (f.desde) consulta = consulta.gte("fecha", f.desde);
   if (f.hasta) consulta = consulta.lte("fecha", f.hasta);
   const q = f.q?.trim().replace(/[,()%]/g, " ");
@@ -58,7 +74,7 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
 
   const hoyMes = claveDiaActual(); // AAAA-MM-DD
   const inicioMes = `${hoyMes.slice(0, 7)}-01`;
-  const [{ data, error }, { count: esperando }, { data: tasaData }] = await Promise.all([
+  const [{ data, error }, { count: esperando }, { data: tasaData }, { data: elimData }] = await Promise.all([
     consulta,
     supabase
       .schema("ventas")
@@ -67,7 +83,15 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
       .eq("estado", "enviada")
       .eq("es_prueba", false),
     supabase.schema("ventas").rpc("tasa_aprobacion", { p_desde: inicioMes, p_hasta: hoyMes }),
+    verEliminadas
+      ? supabase.schema("ventas").rpc("cotizaciones_eliminadas", { p_limite: 300 })
+      : Promise.resolve({ data: null }),
   ]);
+  const eliminadas = ((elimData ?? []) as Eliminada[]).filter((e) => {
+    if (!q) return true;
+    const t = q.toLowerCase();
+    return [e.codigo, e.cliente_codigo, e.cliente_razon_social].some((x) => x?.toLowerCase().includes(t));
+  });
   const tasa = ((tasaData ?? []) as { enviadas: number; aprobadas: number }[])[0] ?? { enviadas: 0, aprobadas: 0 };
   const pct = tasa.enviadas ? Math.round((tasa.aprobadas * 100) / tasa.enviadas) : null;
   const mes = MESES[Number(hoyMes.slice(5, 7)) - 1];
@@ -139,6 +163,7 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                 {e.etiqueta}
               </option>
             ))}
+            <option value={ELIMINADAS}>Eliminadas</option>
           </select>
         </div>
         <div className="space-y-1">
@@ -172,6 +197,50 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
         </p>
       )}
 
+      {verEliminadas ? (
+        <div className="overflow-x-auto rounded-md border border-hud-line">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="bg-hud-panel-alt">
+              <tr className="text-mono-label text-left text-[11px] text-muted-foreground">
+                <th className="px-3 py-2">Número</th>
+                <th className="px-3 py-2">Cliente</th>
+                <th className="px-3 py-2 text-right">Total</th>
+                <th className="px-3 py-2">Estado que tenía</th>
+                <th className="px-3 py-2">Eliminada</th>
+                <th className="px-3 py-2">Por</th>
+              </tr>
+            </thead>
+            <tbody>
+              {eliminadas.map((e, i) => (
+                <tr key={`${e.codigo}-${i}`} className="border-t border-hud-line/60 text-muted-foreground">
+                  <td className="px-3 py-2 font-mono font-bold line-through">
+                    {e.codigo}
+                    {e.es_prueba && (
+                      <span className="ml-2 rounded bg-hud-warn/15 px-1.5 text-[10px] font-bold text-hud-warn no-underline">PRUEBA</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className="font-mono text-xs">{e.cliente_codigo}</span> {e.cliente_razon_social}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{e.total === null ? "—" : formatPesos(e.total)}</td>
+                  <td className="px-3 py-2">
+                    <EstadoBadge estado={e.estado} />
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">{formatFechaHora(e.fecha)}</td>
+                  <td className="px-3 py-2">{e.usuario}</td>
+                </tr>
+              ))}
+              {!eliminadas.length && (
+                <tr>
+                  <td colSpan={6} className="px-3 py-10 text-center">
+                    No hay cotizaciones eliminadas.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
       <div className="overflow-x-auto rounded-md border border-hud-line">
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-hud-panel-alt">
@@ -223,6 +292,11 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                       </span>
                     )}
                     {c.pedido_nro && <span className="ml-2 font-mono text-[11px] text-muted-foreground">{c.pedido_nro}</span>}
+                    {c.estado === "anulada" && c.motivo_anulacion && (
+                      <span className="mt-0.5 block max-w-[220px] truncate text-[11px] text-muted-foreground" title={c.motivo_anulacion}>
+                        {c.motivo_anulacion}
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">{c.preparo_nombre}</td>
                 </tr>
@@ -238,6 +312,7 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

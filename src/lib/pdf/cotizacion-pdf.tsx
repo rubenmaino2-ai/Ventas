@@ -365,7 +365,7 @@ export function CotizacionPDF({
         {/* Cierre */}
         <View style={s.cierre} wrap={false}>
           <Text style={s.cierreTexto}>
-            Para aprobar esta cotización respondé este mail o escribinos por WhatsApp indicando el número {doc.codigo}.
+            Quedamos a la espera de su confirmación. ¡Muchas gracias!
           </Text>
           <Text style={s.lema}>Ingeniería en elevación para vehículos y más.</Text>
         </View>

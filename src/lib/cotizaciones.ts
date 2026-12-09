@@ -13,7 +13,8 @@ export type EstadoCotizacion =
   | "rechazada"
   | "vencida"
   | "pedido_generado"
-  | "convertida";
+  | "convertida"
+  | "anulada";
 
 export const ESTADOS: { valor: EstadoCotizacion; etiqueta: string; clase: string }[] = [
   { valor: "borrador", etiqueta: "Borrador", clase: "bg-white/10 text-foreground" },
@@ -28,6 +29,7 @@ export const ESTADOS: { valor: EstadoCotizacion; etiqueta: string; clase: string
   { valor: "vencida", etiqueta: "Vencida", clase: "bg-hud-warn/15 text-hud-warn" },
   { valor: "pedido_generado", etiqueta: "Pedido generado", clase: "bg-hud-blue/20 text-hud-blue" },
   { valor: "convertida", etiqueta: "Convertida", clase: "bg-hud-ok text-hud-bg" },
+  { valor: "anulada", etiqueta: "Anulada", clase: "bg-white/5 text-muted-foreground line-through" },
 ];
 
 export function estadoInfo(estado: string) {

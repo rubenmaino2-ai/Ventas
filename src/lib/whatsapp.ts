@@ -1,5 +1,5 @@
 import type { DocumentoCotizacion } from "@/lib/cotizaciones";
-import { formatFechaISO, formatPesos } from "@/lib/formato";
+import { formatFechaISO } from "@/lib/formato";
 
 /**
  * Teléfono argentino → formato de wa.me (549 + área + número, sin 0 ni 15).
@@ -19,16 +19,21 @@ export function telefonoWhatsapp(telefono: string | null | undefined): string | 
   return d.length >= 10 ? `549${d}` : null;
 }
 
-export function textoWhatsapp(doc: DocumentoCotizacion): string {
-  const saludo = doc.atencion ? `Hola ${doc.atencion}` : "Hola";
-  return (
-    `${saludo}, te enviamos la cotización ${doc.codigo} de NV Resortes. ` +
-    `Total ${formatPesos(doc.totales.total)} (IVA incluido), válida hasta el ${formatFechaISO(doc.valida_hasta)}. ` +
-    `Para aprobarla respondé este mensaje indicando el número ${doc.codigo}.`
-  );
+/**
+ * Texto para WhatsApp (sin el total). `link` = link firmado al PDF (vence a
+ * los 30 días); si no hay link (se comparte el archivo), va sin esa línea.
+ */
+export function textoWhatsapp(doc: DocumentoCotizacion, link?: string | null): string {
+  const saludo = doc.atencion?.trim() ? `Hola ${doc.atencion.trim()}` : "Hola";
+  const lineas = [
+    `${saludo}, ¿cómo estás? Te enviamos la cotización ${doc.codigo} de NV Resortes, válida hasta el ${formatFechaISO(doc.valida_hasta)}.`,
+  ];
+  if (link) lineas.push(`Podés verla y descargarla acá: ${link}`);
+  lineas.push("Quedamos a la espera de tu confirmación. ¡Muchas gracias!");
+  return lineas.join("\n");
 }
 
-export function linkWhatsapp(doc: DocumentoCotizacion): string {
+export function linkWhatsapp(doc: DocumentoCotizacion, link?: string | null): string {
   const tel = telefonoWhatsapp(doc.contacto_telefono);
-  return `https://wa.me/${tel ?? ""}?text=${encodeURIComponent(textoWhatsapp(doc))}`;
+  return `https://wa.me/${tel ?? ""}?text=${encodeURIComponent(textoWhatsapp(doc, link))}`;
 }

@@ -22,8 +22,11 @@ castellano, y cómo probarlo.
   `search_path` fijo, valida `ventas._empresa_editor()`). No hay policies de
   escritura. Nunca `.insert()` / `.update()` desde el frontend: siempre
   `supabase.schema("ventas").rpc(...)`.
-- **Baja siempre lógica** (`activo = false`). Nunca DELETE. (Única excepción
-  aceptada: borrar a mano por SQL cotizaciones de prueba, si Ruben lo pide.)
+- **Baja siempre lógica** (`activo = false`). Nunca DELETE. Única excepción:
+  `ventas.eliminar_cotizacion` borra de verdad (con renglones) un Borrador o
+  una cotización de prueba en cualquier estado, dejando antes en
+  `ventas.historial` la fila `accion = 'eliminada'` (quién, cuándo y foto).
+  Una cotización enviada no se elimina: se **anula**.
 - **Los cálculos viven en la base**: totales en la vista
   `ventas.cotizaciones_totales` (subtotal por renglón = round(cant × precio, 2);
   descuento = round(subtotal × %/100, 2); IVA según la condición, ver "IVA").
@@ -63,6 +66,9 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   `subtotal_final` generados). `codigo_nv`/`id_producto` null con
   `a_desarrollar = true` (ver "Productos a desarrollar"). En los de código
   existente, carrera, largo, fuerza y terminales se copian del catálogo.
+- `ventas.numeracion` — último número dado por empresa. El trigger
+  `tg_numero_cotizacion` (before insert) lo respeta: **los números no se
+  reutilizan** aunque se elimine la última cotización.
 - `ventas.historial` — lo llena el trigger `ventas.tg_historial()` (mismo
   criterio que `produccion.historial`: qué cambió, quién y cuándo;
   `id_usuario` null = automático).
@@ -71,7 +77,8 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   `documento(id)` (congelado o armado en vivo: lo usan PDF, mail, WhatsApp y
   CSV), `registrar_envio(id, canal, destino)` (Borrador → Enviada + congela),
   `cambiar_estado` (aprobada / rechazada / deshacer → enviada),
-  `marcar_pedido_generado`, `marcar_prueba`, `dar_de_baja` (solo borradores),
+  `marcar_pedido_generado`, `marcar_prueba`, `eliminar_cotizacion`,
+  `anular_cotizacion(id, motivo)`, `cotizaciones_eliminadas()`,
   `actualizar_estados()`, `historial_cotizacion`, `guardar_configuracion`.
   Etapa 3 (migraciones `20261208000010` y `…011`): `condicion_iva_cliente`,
   `sugerencias_cliente`, `precios_lista`, `terminales`, `ficha_producto`,
@@ -192,6 +199,7 @@ que estar en *Exposed schemas* de la Data API de Supabase.
 ## Estados
 
 Borrador → Enviada → Aprobada (o Aprobada – esperando alta de código) / Rechazada / Vencida → Pedido generado → Convertida.
+Además: **Anulada** (migración `20261209000012`).
 
 - Solo **Borrador** se edita. Mail, WhatsApp o "Marcar como enviada" la pasan
   a Enviada y congelan la copia.
@@ -201,6 +209,14 @@ Borrador → Enviada → Aprobada (o Aprobada – esperando alta de código) / R
   observaciones contienen `COT-xxxx` (regex, acepta `COT-1` o `COT-0001`);
   queda vinculada (`id_pedido`, `pedido_base`, `pedido_nro`).
 - Aprobada/Rechazada se pueden deshacer (vuelve a Enviada).
+- **Eliminar** (botón con confirmación): Borrador, o de prueba en cualquier
+  estado. Se ven en la lista con el filtro Estado → "Eliminadas".
+- **Anular** (`anular_cotizacion`, motivo obligatorio): Enviada, Aprobada,
+  esperando alta, Rechazada o Vencida → `anulada` (`motivo_anulacion`,
+  `anulada_en`, `anulada_por`). Sigue en la lista (filtro Anulada, motivo
+  debajo del estado), no se edita, no se reenvía, no genera pedido y
+  `actualizar_estados` no la toca. Pedido generado / Convertida no se anulan
+  desde la app: primero se anula el pedido en el Dragon.
 
 ## PDF, mail, WhatsApp
 
@@ -212,8 +228,15 @@ Borrador → Enviada → Aprobada (o Aprobada – esperando alta de código) / R
 - Mail: Resend (`src/lib/email.ts`, como Gestión) con el PDF adjunto y
   `replyTo` = mail de ventas de Configuración. Variables `RESEND_API_KEY` y
   `RESEND_FROM_EMAIL` (remitente de un dominio verificado, `@resortesnv.com.ar`).
-- WhatsApp: link `wa.me` con texto corto (`src/lib/whatsapp.ts`); el PDF se
-  adjunta a mano. Abrirlo marca la cotización como Enviada.
+- WhatsApp (`prepararWhatsapp` en `cotizaciones/actions.ts`, texto en
+  `src/lib/whatsapp.ts`, sin total): si el navegador comparte archivos
+  (`navigator.canShare` con un PDF: celular, Windows) abre el menú del
+  sistema con el PDF + texto y, recién al compartir, `registrar_envio`
+  (Borrador → Enviada). Si no, registra el envío, sube el PDF al bucket
+  privado `cotizaciones-pdf` (cliente service_role, `{id}/{COT}-{ts}.pdf`) y
+  abre `wa.me` con un link firmado que vence a los 30 días (sin login).
+- Cierre del PDF y del mail: "Quedamos a la espera de su confirmación.
+  ¡Muchas gracias!".
 
 ## Pedido para el Dragon
 
@@ -253,4 +276,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] Renglones "A desarrollar" (productos sin código)
 - [x] 20261209000010/011 · Listas de precios, situación fiscal y descuento del Dragon (aplicadas 09/12/2026)
 - [x] Seguimiento comercial (avisos, ficha del cliente, tasa de aprobación)
+- [x] 20261209000012 · Eliminar / Anular, numeración sin reutilizar, WhatsApp con PDF (aplicada 09/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

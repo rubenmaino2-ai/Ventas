@@ -8,7 +8,8 @@ import { enviarEmail, plantillaCotizacion } from "@/lib/email";
 import { armarPedidoDragon, pedidoDragonCsv } from "@/lib/dragon/pedido";
 import { normalizarDocumento, type DocumentoCotizacion } from "@/lib/cotizaciones";
 import { formatFechaISO, formatPesos } from "@/lib/formato";
-import { linkWhatsapp } from "@/lib/whatsapp";
+import { linkWhatsapp, textoWhatsapp } from "@/lib/whatsapp";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { leerDocumento } from "./datos";
 
 export type Resultado<T = undefined> = { ok: true; datos?: T; mensaje?: string } | { ok: false; error: string };
@@ -49,6 +50,10 @@ export type CotizacionPayload = {
   }[];
 };
 
+const ESTADOS_ENVIABLES = ["borrador", "enviada", "vencida", "aprobada", "esperando_alta"];
+const BUCKET_PDF = "cotizaciones-pdf";
+const LINK_DIAS = 30;
+
 function refrescar(id?: string) {
   revalidatePath("/cotizaciones");
   if (id) revalidatePath(`/cotizaciones/${id}`);
@@ -71,7 +76,7 @@ export async function enviarPorMail(id: string, destino: string): Promise<Result
   const { doc, error } = await leerDocumento(supabase, id);
   if (!doc) return { ok: false, error: error ?? "La cotización no existe." };
   if (!doc.renglones.length) return { ok: false, error: "La cotización no tiene renglones." };
-  if (!["borrador", "enviada", "vencida", "aprobada", "esperando_alta"].includes(doc.estado)) {
+  if (!ESTADOS_ENVIABLES.includes(doc.estado)) {
     return { ok: false, error: "Esta cotización ya no se envía." };
   }
 
@@ -114,17 +119,53 @@ export async function registrarEnvio(id: string, canal: "whatsapp" | "manual", d
 }
 
 /**
- * Compartir por WhatsApp: registra el envío (Borrador → Enviada) y devuelve
- * el link wa.me con el texto corto. El PDF se adjunta a mano en WhatsApp.
+ * Compartir por WhatsApp con el PDF.
+ *
+ * - modo "archivo" (el navegador comparte archivos: celular, Windows): arma el
+ *   PDF y lo devuelve en base64 con el texto. Recién cuando se comparte, el
+ *   navegador llama a registrarEnvio (Borrador → Enviada).
+ * - modo "link" (si no): registra el envío, sube el PDF a Storage (bucket
+ *   privado) y devuelve el link wa.me con un link firmado al PDF que vence a
+ *   los 30 días y no pide login.
  */
-export async function prepararWhatsapp(id: string): Promise<Resultado<{ link: string }>> {
+export async function prepararWhatsapp(
+  id: string,
+  modo: "archivo" | "link"
+): Promise<Resultado<{ texto: string; link?: string; nombre: string; pdf?: string }>> {
   const supabase = await createClient();
+  const previo = await leerDocumento(supabase, id);
+  if (!previo.doc) return { ok: false, error: previo.error ?? "La cotización no existe." };
+  if (!ESTADOS_ENVIABLES.includes(previo.doc.estado)) return { ok: false, error: "Esta cotización ya no se envía." };
+  if (!previo.doc.renglones.length) return { ok: false, error: "La cotización no tiene renglones." };
+
+  if (modo === "archivo") {
+    const pdf = await generarPdfCotizacion(previo.doc);
+    return {
+      ok: true,
+      datos: { texto: textoWhatsapp(previo.doc), nombre: nombreArchivoPdf(previo.doc), pdf: pdf.toString("base64") },
+    };
+  }
+
+  const admin = createAdminClient();
+  if (!admin) return { ok: false, error: "Falta configurar SUPABASE_SERVICE_ROLE_KEY en el servidor para guardar el PDF." };
+
   const { error } = await supabase.schema("ventas").rpc("registrar_envio", { p_id: id, p_canal: "whatsapp", p_destino: null });
   refrescar(id);
   if (error) return { ok: false, error: mensajeError(error) };
   const { doc, error: errDoc } = await leerDocumento(supabase, id);
   if (!doc) return { ok: false, error: errDoc ?? "La cotización no existe." };
-  return { ok: true, datos: { link: linkWhatsapp(doc) } };
+
+  const pdf = await generarPdfCotizacion(doc);
+  const ruta = `${id}/${doc.codigo}-${Date.now()}.pdf`;
+  const subida = await admin.storage.from(BUCKET_PDF).upload(ruta, pdf, { contentType: "application/pdf" });
+  if (subida.error) return { ok: false, error: `No se pudo guardar el PDF: ${subida.error.message}` };
+  // El link abre el PDF en el navegador (desde ahí se descarga). Sin login.
+  const firmado = await admin.storage.from(BUCKET_PDF).createSignedUrl(ruta, LINK_DIAS * 24 * 60 * 60);
+  if (firmado.error || !firmado.data) {
+    return { ok: false, error: `El PDF se guardó pero no se pudo armar el link: ${firmado.error?.message ?? "sin datos"}` };
+  }
+  const url = firmado.data.signedUrl;
+  return { ok: true, datos: { texto: textoWhatsapp(doc, url), link: linkWhatsapp(doc, url), nombre: nombreArchivoPdf(doc) } };
 }
 
 export async function cambiarEstado(
@@ -171,9 +212,23 @@ export async function marcarPrueba(id: string, valor: boolean): Promise<Resultad
   return { ok: true };
 }
 
-export async function darDeBaja(id: string): Promise<Resultado> {
+/**
+ * Eliminar de verdad (con renglones): Borrador, o de prueba en cualquier
+ * estado. Queda en el historial quién y cuándo. El número no se reutiliza.
+ */
+export async function eliminarCotizacion(id: string): Promise<Resultado<{ codigo: string }>> {
   const supabase = await createClient();
-  const { error } = await supabase.schema("ventas").rpc("dar_de_baja", { p_id: id });
+  const { data, error } = await supabase.schema("ventas").rpc("eliminar_cotizacion", { p_id: id });
+  refrescar();
+  if (error) return { ok: false, error: mensajeError(error) };
+  return { ok: true, datos: { codigo: data as string } };
+}
+
+/** Anular (Enviada, Aprobada, Rechazada o Vencida) con motivo obligatorio. */
+export async function anularCotizacion(id: string, motivo: string): Promise<Resultado> {
+  if (!motivo.trim()) return { ok: false, error: "Escribí el motivo de la anulación." };
+  const supabase = await createClient();
+  const { error } = await supabase.schema("ventas").rpc("anular_cotizacion", { p_id: id, p_motivo: motivo.trim() });
   refrescar(id);
   if (error) return { ok: false, error: mensajeError(error) };
   return { ok: true };

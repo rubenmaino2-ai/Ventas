@@ -31,6 +31,7 @@ const NOMBRES: Record<string, string> = {
   precio_unitario: "precio",
   enviada_a: "enviada a",
   motivo_rechazo: "motivo",
+  motivo_anulacion: "motivo de anulación",
   pedido_nro: "pedido",
 };
 

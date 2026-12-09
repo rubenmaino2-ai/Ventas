@@ -96,8 +96,8 @@ export function plantillaCotizacion({
   const parrafos = [
     saludo,
     `Te enviamos adjunta la cotización ${codigo} de NV Resortes, por un total de ${total} (IVA incluido), válida hasta el ${validaHasta}.`,
-    `Para aprobarla respondé este mail o escribinos por WhatsApp al ${empresa.whatsapp} indicando el número ${codigo}.`,
-    "Cualquier consulta, quedamos a disposición.",
+    "Cualquier consulta, estamos a disposición.",
+    "Quedamos a la espera de su confirmación. ¡Muchas gracias!",
   ];
   const firma = [`${preparo}`, "NV Resortes · Resortes a gas", `${empresa.direccion} · ${empresa.ciudad}`, `Tel. ${empresa.telefono} · WA ${empresa.whatsapp}`, `${empresa.email} · ${empresa.web}`];
 

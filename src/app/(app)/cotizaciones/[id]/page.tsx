@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, CircleAlert, Lock } from "lucide-react";
+import { ArrowLeft, Ban, CircleAlert, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeError, obtenerSesion } from "@/lib/sesion";
 import { formatFechaHora } from "@/lib/fechas";
@@ -53,6 +53,9 @@ type Cabecera = {
   convertida_en: string | null;
   pedido_base: string | null;
   pedido_nro: string | null;
+  motivo_anulacion: string | null;
+  anulada_en: string | null;
+  anulada_por: string | null;
 };
 
 type Renglon = {
@@ -220,10 +223,13 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
   }
 
   // Ya salió de Borrador: se muestra la copia congelada (lo que se envió).
-  const [{ doc, error: errDoc }, { data: altasData }, sesion] = await Promise.all([
+  const [{ doc, error: errDoc }, { data: altasData }, sesion, { data: anulo }] = await Promise.all([
     leerDocumento(supabase, id),
     supabase.schema("ventas").rpc("altas_de_cotizacion", { p_id: id }),
     obtenerSesion(),
+    c.anulada_por
+      ? supabase.from("usuarios").select("nombre").eq("id_usuario", c.anulada_por).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
   if (!doc) {
     return <p className="text-sm text-destructive">{errDoc}</p>;
@@ -235,6 +241,25 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
   return (
     <div className="space-y-4">
       {encabezado}
+
+      {c.estado === "anulada" && (
+        <section className="flex items-start gap-3 rounded-md border border-hud-bad/40 bg-hud-bad/10 p-4 text-sm">
+          <Ban className="mt-0.5 size-5 shrink-0 text-hud-bad" />
+          <div>
+            <p className="font-bold text-hud-bad">Cotización anulada</p>
+            <p>Motivo: {c.motivo_anulacion ?? "—"}</p>
+            <p className="text-muted-foreground">
+              {[
+                c.anulada_en ? formatFechaHora(c.anulada_en) : null,
+                (anulo as { nombre?: string } | null)?.nombre ?? null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              . No se edita, no se reenvía ni genera pedido.
+            </p>
+          </div>
+        </section>
+      )}
 
       <section className="corner-bracket space-y-3 rounded-md border border-hud-line bg-hud-panel p-4">
         <AccionesCotizacion
