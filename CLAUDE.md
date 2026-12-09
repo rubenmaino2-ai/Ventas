@@ -230,7 +230,8 @@ Además: **Anulada** (migración `20261209000012`).
   `RESEND_FROM_EMAIL` (remitente de un dominio verificado, `@resortesnv.com.ar`).
 - WhatsApp (`prepararWhatsapp` en `cotizaciones/actions.ts`, texto en
   `src/lib/whatsapp.ts`, sin total): si el navegador comparte archivos
-  (`navigator.canShare` con un PDF: celular, Windows) abre el menú del
+  (solo celular/tablet + `navigator.canShare` con un PDF; en la PC no, porque
+  el menú de Windows no ofrece WhatsApp y "comparte" sin hacer nada) abre el menú del
   sistema con el PDF + texto y, recién al compartir, `registrar_envio`
   (Borrador → Enviada). Si no, registra el envío, sube el PDF al bucket
   privado `cotizaciones-pdf` (cliente service_role, `{id}/{COT}-{ts}.pdf`) y

@@ -52,10 +52,18 @@ import {
 /** PDF listo para compartir con el menú del sistema (Web Share API). */
 type Compartible = { archivo: File; texto: string };
 
-/** ¿El navegador comparte archivos (celular, Windows)? Se pregunta en el click. */
+/** ¿Es un celular o tablet? (En la PC el menú de compartir de Windows no ofrece WhatsApp.) */
+function esCelular(): boolean {
+  const uaData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
+  if (uaData?.mobile) return true;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
+/** ¿Celular que comparte archivos? Se pregunta en el click. En la PC, siempre el link. */
 function comparteArchivos(): boolean {
   try {
     if (typeof navigator === "undefined" || typeof navigator.share !== "function" || !navigator.canShare) return false;
+    if (!esCelular()) return false;
     const prueba = new File([new Uint8Array([37])], "prueba.pdf", { type: "application/pdf" });
     return navigator.canShare({ files: [prueba] });
   } catch {
