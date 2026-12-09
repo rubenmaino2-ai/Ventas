@@ -149,15 +149,18 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   `lista_precio`, `situacion_fiscal`, `descuento_pct`. `sugerencias_cliente`
   los devuelve. Al elegir el cliente el formulario aplica la condición de IVA
   y pone su descuento como descuento general (si estaba en 0). Editable.
-- Precios: `/api/importar/precios` (PreciosDeArticulos.XLS, lo manda el
-  `ExportarTodoSZ.bat`; `Authorization: Bearer DRAGONFISH_IMPORT_SECRET`,
+- Precios: `/api/importar/precios` (el Dragon genera "Tabla_Precios de
+  artículos.XLS" con `PRECIOSDEARTICULOS.SZ`, el `ExportarTodoSZ.bat` lo
+  renombra a PreciosDeArticulos.XLS y lo sube con curl y `%DRAGONFISH_SECRET%`; `Authorization: Bearer DRAGONFISH_IMPORT_SECRET`,
   igual que Gestión; empresa = `DRAGONFISH_EMPRESA_ID` o la única de
   `ventas.configuracion`). Lee por encabezado (`src/lib/dragon/importacion.ts`):
   Artículo, Desc. Artículos, L. de precio, Descripción, Vigencia (número de
   serie de Excel), Precio. Color y talle se ignoran.
-  `ventas.importar_precios_dragon(empresa, filas)` (solo service_role)
+  `ventas.importar_precios_dragon(empresa, filas, descartadas_costo)` (solo
+  service_role; por conjunto desde `20261209000011`: 45.000 filas ≈ 0,6 s)
   **reemplaza todos los precios** (archivo sin precios válidos → no borra
-  nada) y deja la corrida en `ventas.importaciones_precios`.
+  nada) y deja la corrida en `ventas.importaciones_precios`. Límite de
+  Vercel: el archivo subido no puede pasar 4,5 MB (hoy ~1,1 MB, 8.600 filas).
 - **LISTA0 = costo: nunca entra.** La descartan el endpoint y la función, y
   el check `dragon_listas_precios_sin_costo` la prohíbe en la tabla.
 - `ventas.dragon_listas_precios`: `precio` (tal cual), `precio_con_iva`,
@@ -248,6 +251,6 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
       historial, Configuración
 - [x] 010/011 · IVA por condición, renglones "A desarrollar" con alta de código en Producción, seguimiento (aplicada 08/12/2026)
 - [x] Renglones "A desarrollar" (productos sin código)
-- [x] 20261209000010 · Listas de precios, situación fiscal y descuento del Dragon (aplicada 09/12/2026)
+- [x] 20261209000010/011 · Listas de precios, situación fiscal y descuento del Dragon (aplicadas 09/12/2026)
 - [x] Seguimiento comercial (avisos, ficha del cliente, tasa de aprobación)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

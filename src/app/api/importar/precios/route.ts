@@ -14,10 +14,16 @@ const COLUMNAS = ["Artículo", "L. de precio", "Precio"];
  * ExportarTodoSZ.bat de la PC del Dragon, no una persona: se autentica con
  * DRAGONFISH_IMPORT_SECRET (igual que /api/importar/clientes de Gestión).
  *
- * Una fila por artículo y lista. Color y talle se ignoran. LISTA0 (costo)
- * se descarta acá y en la base. Todo va en UNA llamada a
- * ventas.importar_precios_dragon(), que REEMPLAZA todos los precios
- * anteriores y calcula el neto (listas con IVA de Configuración / 1,21).
+ * El Dragon lo genera como "Tabla_Precios de artículos.XLS" y el .bat lo
+ * renombra a PreciosDeArticulos.XLS. Una fila por artículo y lista. Color
+ * y talle se ignoran. LISTA0 (costo) se descarta acá y en la base. Todo va
+ * en UNA llamada a ventas.importar_precios_dragon() (por conjunto, pensada
+ * para ~48.000 filas), que REEMPLAZA todos los precios anteriores y
+ * calcula el neto (listas con IVA de Configuración / 1,21).
+ *
+ * Ojo: Vercel corta los pedidos de más de 4,5 MB. Hoy el archivo pesa
+ * ~1,1 MB (8.600 filas); si pasara ese límite hay que subirlo por otro
+ * camino (ej. Storage de Supabase).
  */
 export async function POST(request: NextRequest) {
   if (!autenticarImportacionDragon(request)) {
@@ -79,7 +85,11 @@ export async function POST(request: NextRequest) {
 
   const { data, error } = await admin
     .schema("ventas")
-    .rpc("importar_precios_dragon", { p_id_empresa: idEmpresa, p_filas: lote });
+    .rpc("importar_precios_dragon", {
+      p_id_empresa: idEmpresa,
+      p_filas: lote,
+      p_descartadas_costo: descartadasCosto,
+    });
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
