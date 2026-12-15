@@ -6,6 +6,7 @@ import { EJEMPLO } from "@/lib/resortes/calculo";
 import { contactoDe, leerAsistencia, leerCatalogo, topesDe } from "@/lib/asistencias";
 import { leerConfiguracion } from "../../cotizaciones/datos";
 import { Asistente, type InicialAsistente } from "../asistente";
+import { Reintentar } from "./reintentar";
 
 /**
  * Asistente de resortes: nueva asistencia, o ?editar=ID (si todavía no se
@@ -22,10 +23,9 @@ export default async function NuevaAsistenciaPage({
 
   if (!config || errCat || !cat.length) {
     return (
-      <p className="flex items-start gap-2 text-sm text-destructive">
-        <CircleAlert className="mt-0.5 size-4 shrink-0" />
-        {error ?? errCat ?? "No se pudo cargar el catálogo de resortes. Recargá la página."}
-      </p>
+      <Reintentar
+        mensaje={`No se pudo cargar el catálogo de resortes. ${error ?? errCat ?? ""}`.trim()}
+      />
     );
   }
 

@@ -94,47 +94,29 @@ export function topesDe(c: ConfigEmpresa | null): Topes {
 }
 
 /**
- * Catálogo de resortes a gas (ventas.catalogo_resortes) en el formato del
- * motor. PostgREST devuelve de a 1000 filas: se pide por partes.
+ * Catálogo de resortes a gas en el formato del motor, en UNA llamada:
+ * ventas.catalogo_resortes_json() devuelve todo como un jsonb (sin el límite
+ * de 1000 filas de PostgREST). Se ordena como en JavaScript, igual que el
+ * catálogo de la prueba: con empates, el motor se queda con el primero.
  */
 export async function leerCatalogo(supabase: SupabaseClient): Promise<{ cat: Fila[]; error: string | null }> {
-  const cat: Fila[] = [];
-  for (let desde = 0; desde < 20000; desde += 1000) {
-    const { data, error } = await supabase
-      .schema("ventas")
-      .rpc("catalogo_resortes")
-      .range(desde, desde + 999);
-    if (error) return { cat, error: mensajeError(error) };
-    const filas = (data ?? []) as {
-      codigo: string;
-      descripcion: string;
-      largo: number;
-      carrera: number;
-      fuerza: number;
-      terminal_carter: string;
-      terminal_vastago: string;
-      k: number;
-      vastago: number;
-      k_calculada: number;
-    }[];
-    for (const r of filas) {
-      cat.push([
-        r.codigo,
-        r.descripcion ?? "",
-        Number(r.largo),
-        Number(r.carrera),
-        Number(r.fuerza),
-        r.terminal_carter ?? "",
-        r.terminal_vastago ?? "",
-        Number(r.k),
-        Number(r.vastago),
-        Number(r.k_calculada),
-      ]);
-    }
-    if (filas.length < 1000) break;
-  }
-  // Mismo orden que el catálogo de la prueba (orden de JavaScript, no el de
-  // la base): con empates, el motor se queda con el primero.
+  const { data, error } = await supabase.schema("ventas").rpc("catalogo_resortes_json");
+  if (error) return { cat: [], error: mensajeError(error) };
+  const cat = ((data ?? []) as unknown[][]).map(
+    (r) =>
+      [
+        String(r[0]),
+        String(r[1] ?? ""),
+        Number(r[2]),
+        Number(r[3]),
+        Number(r[4]),
+        String(r[5] ?? ""),
+        String(r[6] ?? ""),
+        Number(r[7]),
+        Number(r[8]),
+        Number(r[9]),
+      ] as Fila
+  );
   cat.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
   return { cat, error: null };
 }

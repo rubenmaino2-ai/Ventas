@@ -57,7 +57,7 @@ export function AccionesAsistencia({
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const [pendiente, iniciar] = useTransition();
-  const [dialogo, setDialogo] = useState<null | "mail" | "baja" | "cliente" | "compartir">(null);
+  const [dialogo, setDialogo] = useState<null | "mail" | "baja" | "cliente" | "compartir" | "sin-cliente">(null);
   const [mail, setMail] = useState(contactoEmail ?? "");
   const [listo, setListo] = useState<{ archivo: File; texto: string } | null>(null);
   const [c, setC] = useState<DatosCliente>(cliente);
@@ -179,11 +179,16 @@ export function AccionesAsistencia({
               <FileText className="size-4" /> Ver {cotizacion.codigo}
             </Link>
           </Button>
-        ) : (
+        ) : cliente.id_cliente ? (
           <Button variant="secondary" asChild>
             <Link href={`/cotizaciones/nueva?asistencia=${id}`}>
               <FilePlus2 className="size-4" /> Crear cotización
             </Link>
+          </Button>
+        ) : (
+          // Cotizar pide un cliente del Dragon; el instructivo no.
+          <Button variant="secondary" onClick={() => setDialogo("sin-cliente")}>
+            <FilePlus2 className="size-4" /> Crear cotización
           </Button>
         )}
       </div>
@@ -253,6 +258,28 @@ export function AccionesAsistencia({
           <DialogFooter>
             <Button onClick={() => listo && compartir(listo)}>
               <Share2 className="size-4" /> Compartir ahora
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={dialogo === "sin-cliente"} onOpenChange={(o) => !o && setDialogo(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Falta el cliente</DialogTitle>
+            <DialogDescription>
+              Para cotizar hay que cargarlo primero en el Dragon. El instructivo se puede mandar igual.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Si ya está en el Dragon, buscalo en &quot;Cliente y contacto&quot; y después tocá de nuevo Crear cotización.
+          </p>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDialogo(null)}>
+              Cerrar
+            </Button>
+            <Button onClick={() => setDialogo("cliente")}>
+              <UserRound className="size-4" /> Buscar el cliente
             </Button>
           </DialogFooter>
         </DialogContent>

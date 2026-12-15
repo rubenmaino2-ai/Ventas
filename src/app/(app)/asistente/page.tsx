@@ -132,9 +132,11 @@ export default async function AsistentePage({ searchParams }: { searchParams: Pr
                         <span className="font-mono text-xs text-muted-foreground">{a.cliente_codigo}</span> {a.cliente_nombre}
                       </Link>
                     ) : (
-                      <span>{a.cliente_nombre ?? <span className="text-muted-foreground">—</span>}</span>
+                      <span>{a.cliente_nombre ?? a.contacto ?? <span className="text-muted-foreground">Sin datos</span>}</span>
                     )}
-                    {a.contacto && <span className="block text-xs text-muted-foreground">{a.contacto}</span>}
+                    {a.contacto && (a.id_cliente || a.cliente_nombre) && (
+                      <span className="block text-xs text-muted-foreground">{a.contacto}</span>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     {a.codigo_resorte ? (

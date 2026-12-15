@@ -175,7 +175,7 @@ export default async function NuevaCotizacionPage({ searchParams }: { searchPara
             </Link>
             {desde.id_cliente
               ? "."
-              : `. ${desde.cliente_nombre ? `"${desde.cliente_nombre}" no es un cliente cargado: ` : ""}elegí el cliente para poder guardarla.`}
+              : ". Para cotizar hay que cargarlo primero en el Dragon. El instructivo se puede mandar igual. Si ya está, buscalo abajo."}
           </p>
         )}
       </div>

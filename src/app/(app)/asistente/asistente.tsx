@@ -378,31 +378,51 @@ export function Asistente({
         ))}
       </nav>
 
-      {/* Cliente (opcional) y guardar: arriba en todas las pestañas */}
-      <section className="corner-bracket grid gap-4 rounded-md border border-hud-line bg-hud-panel p-4 lg:grid-cols-[1fr_1fr_auto]">
-        <div className="space-y-2">
-          <p className="text-mono-label text-xs font-bold text-muted-foreground">Cliente (opcional)</p>
-          {cliente ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hud-line-strong bg-black/20 px-3 py-2">
-              <p>
-                <span className="font-mono text-sm text-hud-cyan">{cliente.codigo}</span>{" "}
-                <span className="font-semibold">{cliente.razon_social}</span>
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setCliente(null);
-                  setContactos([]);
-                }}
-              >
-                Cambiar
-              </Button>
-            </div>
-          ) : (
-            <>
+      {/* Quién consulta (todo opcional) y guardar: arriba en todas las pestañas */}
+      <section className="corner-bracket grid gap-4 rounded-md border border-hud-line bg-hud-panel p-4 lg:grid-cols-[1fr_auto]">
+        <div className="space-y-3">
+          <p className="text-mono-label text-xs font-bold text-muted-foreground">
+            Quién consulta <span className="font-normal normal-case">(opcional: se puede guardar y mandar sin estos datos)</span>
+          </p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <label className="grid gap-1 text-sm">
+              Nombre
+              <Input value={persona} onChange={(e) => setPersona(e.target.value)} maxLength={80} placeholder="Sale en el instructivo" />
+            </label>
+            <label className="grid gap-1 text-sm">
+              Teléfono
+              <Input value={telefono} onChange={(e) => setTelefono(e.target.value)} maxLength={40} inputMode="tel" />
+            </label>
+            <label className="grid gap-1 text-sm">
+              Mail
+              <Input value={mail} onChange={(e) => setMail(e.target.value)} maxLength={120} type="email" />
+            </label>
+          </div>
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              ¿Ya es cliente? Buscalo. <span className="text-xs">(Solo hace falta para crear la cotización.)</span>
+            </p>
+            {cliente ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hud-line-strong bg-black/20 px-3 py-2">
+                <p>
+                  <span className="font-mono text-sm text-hud-cyan">{cliente.codigo}</span>{" "}
+                  <span className="font-semibold">{cliente.razon_social}</span>
+                </p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setCliente(null);
+                    setClienteNombre("");
+                    setContactos([]);
+                  }}
+                >
+                  Quitar
+                </Button>
+              </div>
+            ) : (
               <Buscador<ClienteBusqueda>
-                placeholder="Buscar cliente por código o nombre…"
+                placeholder="Buscar cliente del Dragon por código o nombre…"
                 buscar={buscarClientes}
                 clave={(c) => c.id_cliente}
                 render={(c) => (
@@ -416,49 +436,29 @@ export function Asistente({
                   setClienteNombre(c.razon_social);
                 }}
               />
-              <Input
-                placeholder="…o solo el nombre (si no es cliente)"
-                value={clienteNombre}
-                onChange={(e) => setClienteNombre(e.target.value)}
-                maxLength={120}
-              />
-            </>
-          )}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-          <label className="grid gap-1 text-sm">
-            ¿A nombre de quién lo dejo?
-            <Input value={persona} onChange={(e) => setPersona(e.target.value)} maxLength={80} placeholder="Sale en el instructivo" />
-          </label>
-          <label className="grid gap-1 text-sm">
-            Teléfono
-            <Input value={telefono} onChange={(e) => setTelefono(e.target.value)} maxLength={40} inputMode="tel" />
-          </label>
-          <label className="grid gap-1 text-sm">
-            Mail
-            <Input value={mail} onChange={(e) => setMail(e.target.value)} maxLength={120} type="email" />
-          </label>
-          {contactos.length > 0 && (
-            <select
-              className={cn(campoClase, "bg-hud-panel sm:col-span-3 lg:col-span-1 xl:col-span-3")}
-              value=""
-              onChange={(e) => {
-                const c = contactos.find((x) => x.id_contacto === e.target.value);
-                if (!c) return;
-                setPersona(c.nombre);
-                setTelefono(c.telefono ?? "");
-                setMail(c.email ?? "");
-              }}
-            >
-              <option value="">Usar un contacto del cliente…</option>
-              {contactos.map((c) => (
-                <option key={c.id_contacto} value={c.id_contacto}>
-                  {c.nombre}
-                  {c.telefono ? ` · ${c.telefono}` : ""}
-                </option>
-              ))}
-            </select>
-          )}
+            )}
+            {cliente && contactos.length > 0 && (
+              <select
+                className={cn(campoClase, "bg-hud-panel")}
+                value=""
+                onChange={(e) => {
+                  const c = contactos.find((x) => x.id_contacto === e.target.value);
+                  if (!c) return;
+                  setPersona(c.nombre);
+                  setTelefono(c.telefono ?? "");
+                  setMail(c.email ?? "");
+                }}
+              >
+                <option value="">Usar un contacto del cliente…</option>
+                {contactos.map((c) => (
+                  <option key={c.id_contacto} value={c.id_contacto}>
+                    {c.nombre}
+                    {c.telefono ? ` · ${c.telefono}` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
         <div className="flex flex-col items-start gap-3 lg:items-end">
           <Button onClick={guardar} disabled={pendiente || !S}>

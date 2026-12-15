@@ -265,8 +265,19 @@ Instructivo, `?editar=ID` si no se envió, `?duplicar=ID`, detalle `[id]`).
 - **Configuración**: `tope_vastago_8/10/12` (650 / 1000 / 2000 N: no se
   sugiere lo que pasa el tope) y `espacio_muerto_mm` (30, para la K).
 - **Catálogo**: `ventas.catalogo_resortes()` arma desde `produccion` lo mismo
-  que catalogo.json (RG/GG, K calculada o 1,48). PostgREST da de a 1000 filas:
-  `leerCatalogo()` (`src/lib/asistencias.ts`) pide por partes y ordena como JS.
+  que catalogo.json (RG/GG, K calculada o 1,48). Desde `20261216000010` lee
+  las fórmulas una sola vez (CTE `materialized`): ~0,1 s en vez de 7–8 s, que
+  chocaban con el statement_timeout de 8 s del rol authenticated. Si se
+  toca, comparar fila por fila con la versión anterior y medir con un usuario
+  real. `leerCatalogo()` (`src/lib/asistencias.ts`) hace UNA llamada a
+  `catalogo_resortes_json()` (todo en un jsonb, ~130 KB) y ordena como JS.
+  `/asistente/nuevo` tiene `loading.tsx` ("Cargando el catálogo…") y
+  `error.tsx` / `reintentar.tsx` (mensaje + Reintentar).
+- **Quién consulta** (todo opcional): nombre, teléfono y mail arriba; debajo
+  "¿Ya es cliente? Buscalo". Se guarda y se envía el instructivo sin
+  cliente o sin ningún dato. Solo Crear cotización pide un cliente del
+  Dragon: sin cliente, el detalle avisa "Para cotizar hay que cargarlo
+  primero en el Dragon. El instructivo se puede mandar igual".
 - Tablas: `ventas.asistencias` (numeración propia `numeracion.ultimo_asistencia`,
   no se reutiliza; historial; `entrada` = formulario tal cual, `datos` = lo
   que recibió el motor, `opcion` = elegida, `resultado` = lista, medidas,
@@ -336,4 +347,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261209000012 · Eliminar / Anular, numeración sin reutilizar, WhatsApp con PDF (aplicada 09/12/2026)
 - [x] 20261209000013 · Link corto al PDF de WhatsApp (aplicada 09/12/2026)
 - [x] 20261215000010 · Asistente de resortes: asistencias, catálogo, links AST, topes (aplicada 15/12/2026)
+- [x] 20261216000010 · Catálogo de resortes rápido + `catalogo_resortes_json()` (aplicada 16/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)
