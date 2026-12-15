@@ -206,7 +206,7 @@ export default async function NuevaCotizacionPage({
             </Link>
             {desde.id_cliente
               ? "."
-              : ". No tiene cliente del Dragon: si ya está, buscalo abajo; si no, cotizale como prospecto."}
+              : ". No tiene cliente del Dragon: se cotiza como prospecto con los datos de la consulta (revisalos y tocá Crear prospecto). Si ya es cliente, elegí \"Cliente del Dragon\" y buscalo."}
           </p>
         )}
       </div>
@@ -215,6 +215,17 @@ export default async function NuevaCotizacionPage({
         textos={textos}
         clienteInicial={clienteInicial}
         idAsistencia={desde?.id_asistencia ?? null}
+        prospectoSugerido={
+          desde && !desde.id_cliente
+            ? {
+                nombre: desde.cliente_nombre ?? desde.contacto ?? "",
+                contacto: desde.contacto ?? "",
+                telefono: desde.contacto_telefono ?? "",
+                email: desde.contacto_email ?? "",
+                observaciones: `Consulta del asistente ${desde.codigo}.`,
+              }
+            : null
+        }
         noCotizables={config.clientes_no_cotizables ?? []}
       />
     </div>

@@ -320,9 +320,8 @@ Instructivo, `?editar=ID` si no se envió, `?duplicar=ID`, detalle `[id]`).
   `error.tsx` / `reintentar.tsx` (mensaje + Reintentar).
 - **Quién consulta** (todo opcional): nombre, teléfono y mail arriba; debajo
   "¿Ya es cliente? Buscalo". Se guarda y se envía el instructivo sin
-  cliente o sin ningún dato. Solo Crear cotización pide un cliente del
-  Dragon: sin cliente, el detalle avisa "Para cotizar hay que cargarlo
-  primero en el Dragon. El instructivo se puede mandar igual".
+  cliente o sin ningún dato. Sin cliente del Dragon, Crear cotización la
+  arma a nombre de un prospecto (ver abajo).
 - Tablas: `ventas.asistencias` (numeración propia `numeracion.ultimo_asistencia`,
   no se reutiliza; historial; `entrada` = formulario tal cual, `datos` = lo
   que recibió el motor, `opcion` = elegida, `resultado` = lista, medidas,
@@ -349,7 +348,11 @@ Instructivo, `?editar=ID` si no se envió, `?duplicar=ID`, detalle `[id]`).
   como siempre) y un renglón: el código, o "A desarrollar" con "Basado en",
   medidas, terminales y en observaciones técnicas AST + Ø vástago. Al
   guardar, `vincular_asistencia_cotizacion` (`cotizaciones.id_asistencia` ↔
-  `asistencias.id_cotizacion`).
+  `asistencias.id_cotizacion`). Sin cliente del Dragon: el formulario abre
+  en "Prospecto" con el alta precargada (nombre = cliente o contacto de la
+  consulta, contacto, teléfono, mail, observación "Consulta del asistente
+  AST-…"; prop `prospectoSugerido` de `CotizacionForm`). Se puede cancelar
+  y buscar un prospecto ya cargado o pasar a "Cliente del Dragon".
 
 ## Pedido para el Dragon
 

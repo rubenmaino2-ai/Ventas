@@ -175,6 +175,7 @@ export function CotizacionForm({
   clienteInicial,
   idAsistencia,
   noCotizables = [],
+  prospectoSugerido = null,
 }: {
   inicial: EstadoForm;
   textos: TextosPrecios;
@@ -187,6 +188,8 @@ export function CotizacionForm({
   idAsistencia?: string | null;
   /** Códigos del Dragon a cuyo nombre no se cotiza (Configuración; ej. 9 = NV Resortes). */
   noCotizables?: string[];
+  /** Desde el Asistente sin cliente del Dragon: datos de la consulta para el alta del prospecto. */
+  prospectoSugerido?: Partial<Prospecto> | null;
 }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -202,8 +205,11 @@ export function CotizacionForm({
   const [coinciden, setCoinciden] = useState<Record<string, string[]>>({});
   const [aviso, setAviso] = useState<AvisoConversion | null>(null);
   // Cliente del Dragon o prospecto (alguien que todavía no es cliente).
-  const [modo, setModo] = useState<"cliente" | "prospecto">(inicial.prospecto ? "prospecto" : "cliente");
-  const [editandoProspecto, setEditandoProspecto] = useState<"nuevo" | "editar" | null>(null);
+  // Desde el Asistente sin cliente arranca con el alta del prospecto abierta
+  // y cargada con los datos de la consulta.
+  const sugerirAlta = !!prospectoSugerido && !inicial.prospecto && !inicial.cliente && !clienteInicial;
+  const [modo, setModo] = useState<"cliente" | "prospecto">(inicial.prospecto || sugerirAlta ? "prospecto" : "cliente");
+  const [editandoProspecto, setEditandoProspecto] = useState<"nuevo" | "editar" | null>(sugerirAlta ? "nuevo" : null);
   const precioRefs = useRef<Record<string, HTMLInputElement | null>>({});
   // Renglones a los que ya se les puso el precio de lista (una sola vez: si
   // después lo borran o lo cambian, no se vuelve a pisar).
@@ -829,7 +835,7 @@ export function CotizacionForm({
             )}
             {editandoProspecto && (
               <ProspectoForm
-                inicial={editandoProspecto === "editar" ? f.prospecto : null}
+                inicial={editandoProspecto === "editar" ? f.prospecto : prospectoSugerido}
                 onGuardado={(p) => {
                   setEditandoProspecto(null);
                   elegirProspecto(p);
