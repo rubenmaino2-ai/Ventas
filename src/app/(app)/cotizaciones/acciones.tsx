@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -15,8 +15,13 @@ import {
   Trash2,
   Share2,
   Undo2,
+  Link2,
   XCircle,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { claveDiaActual } from "@/lib/fechas";
+import { formatFechaISO, sumarDias } from "@/lib/formato";
+import { Buscador } from "./buscador";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,6 +45,7 @@ import {
   marcarPrueba,
   prepararWhatsapp,
   registrarEnvio,
+  vincularProspecto,
   type Resultado,
 } from "./actions";
 import { base64ABytes, comparteArchivos } from "@/lib/compartir";
@@ -53,6 +59,8 @@ import { base64ABytes, comparteArchivos } from "@/lib/compartir";
 /** PDF listo para compartir con el menú del sistema (Web Share API). */
 type Compartible = { archivo: File; texto: string };
 
+type ClienteDragon = { id_cliente: string; codigo: string; razon_social: string; ciudad: string | null; cuit?: string | null; motivo?: string };
+
 export function AccionesCotizacion({
   id,
   codigo,
@@ -61,6 +69,9 @@ export function AccionesCotizacion({
   esPrueba,
   antesDe,
   bloqueado = false,
+  plazoDias = 0,
+  fechaEntregaPedido = null,
+  prospecto = null,
 }: {
   id: string;
   codigo: string;
@@ -69,10 +80,22 @@ export function AccionesCotizacion({
   esPrueba: boolean;
   antesDe?: () => Promise<boolean>;
   bloqueado?: boolean;
+  /** Plazo de entrega de la cotización: la fecha del pedido sale de hoy + plazo. */
+  plazoDias?: number;
+  /** Fecha de entrega del último pedido generado (para volver a bajarlo). */
+  fechaEntregaPedido?: string | null;
+  /** Cotización a un prospecto todavía no vinculado con un cliente del Dragon. */
+  prospecto?: { nombre: string; cuit: string | null } | null;
 }) {
   const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
   const [pendiente, iniciar] = useTransition();
-  const [dialogo, setDialogo] = useState<null | "mail" | "rechazo" | "anular" | "compartir">(null);
+  const [dialogo, setDialogo] = useState<
+    null | "mail" | "rechazo" | "anular" | "compartir" | "pedido" | "vincular"
+  >(null);
+  const [fechaPedido, setFechaPedido] = useState("");
+  const [sugeridos, setSugeridos] = useState<ClienteDragon[] | null>(null);
+  const [elegido, setElegido] = useState<ClienteDragon | null>(null);
   const [mail, setMail] = useState(contactoEmail ?? "");
   const [motivo, setMotivo] = useState("");
   const [motivoAnulacion, setMotivoAnulacion] = useState("");
@@ -187,9 +210,37 @@ export function AccionesCotizacion({
     router.refresh();
   }
 
+  /** Paso de confirmación: fecha de entrega = hoy + plazo (o la del último pedido), editable. */
+  function abrirPedido() {
+    const hoy = claveDiaActual();
+    const anterior = fechaEntregaPedido && fechaEntregaPedido >= hoy ? fechaEntregaPedido : null;
+    setFechaPedido(anterior ?? sumarDias(hoy, plazoDias));
+    setDialogo("pedido");
+  }
+
+  function abrirVincular() {
+    setElegido(null);
+    setSugeridos(null);
+    setDialogo("vincular");
+    supabase
+      .schema("ventas")
+      .rpc("sugerir_clientes_prospecto", { p_id_cotizacion: id })
+      .then(({ data, error }: { data: unknown[] | null; error: { message: string } | null }) => {
+        if (error) toast.error(error.message);
+        setSugeridos((data ?? []) as ClienteDragon[]);
+      });
+  }
+
+  async function buscarClientes(texto: string) {
+    const { data, error } = await supabase.schema("ventas").rpc("buscar_clientes", { p_texto: texto, p_limite: 15 });
+    if (error) toast.error(error.message);
+    return (data ?? []) as ClienteDragon[];
+  }
+
   function pedidoDragon() {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaPedido)) return void toast.error("Elegí la fecha de entrega.");
     iniciar(async () => {
-      const r = await generarPedidoDragon(id);
+      const r = await generarPedidoDragon(id, fechaPedido);
       if (!r.ok || !r.datos) {
         toast.error(r.ok ? "No se pudo generar el pedido." : r.error);
         return;
@@ -202,6 +253,7 @@ export function AccionesCotizacion({
       a.click();
       URL.revokeObjectURL(url);
       toast.success(`Descargado ${r.datos.nombre}. Importalo en el Dragon (diseño 00PEDIDO).`);
+      setDialogo(null);
       router.refresh();
     });
   }
@@ -252,12 +304,20 @@ export function AccionesCotizacion({
               </Button>
             </>
           )}
-          {estado === "aprobada" && (
-            <Button onClick={pedidoDragon} disabled={ocupado} className="bg-hud-blue text-white hover:bg-hud-blue/90">
+          {estado === "aprobada" && !prospecto && (
+            <Button onClick={abrirPedido} disabled={ocupado} className="bg-hud-blue text-white hover:bg-hud-blue/90">
               <FileDown className="size-4" /> Generar pedido para Dragon
             </Button>
           )}
-          {esperaAlta && (
+          {(estado === "aprobada" || esperaAlta) && prospecto && (
+            <>
+              <Button disabled className="bg-hud-blue text-white">
+                <FileDown className="size-4" /> Generar pedido para Dragon
+              </Button>
+              <p className="flex items-center text-xs text-hud-warn">Dar de alta el cliente en el Dragon y vincularlo.</p>
+            </>
+          )}
+          {esperaAlta && !prospecto && (
             <>
               <Button disabled className="bg-hud-blue text-white">
                 <FileDown className="size-4" /> Generar pedido para Dragon
@@ -268,7 +328,7 @@ export function AccionesCotizacion({
             </>
           )}
           {estado === "pedido_generado" && (
-            <Button variant="outline" onClick={pedidoDragon} disabled={ocupado}>
+            <Button variant="outline" onClick={abrirPedido} disabled={ocupado}>
               <FileDown className="size-4" /> Volver a bajar el pedido (CSV)
             </Button>
           )}
@@ -281,6 +341,18 @@ export function AccionesCotizacion({
               <Undo2 className="size-4" /> Deshacer respuesta
             </Button>
           )}
+        </div>
+      )}
+
+      {prospecto && !borrador && estado !== "anulada" && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-hud-warn/40 bg-hud-warn/10 p-3 text-sm">
+          <p className="flex-1">
+            <span className="font-semibold text-hud-warn">Prospecto:</span> {prospecto.nombre} todavía no es cliente del
+            Dragon. Cuando lo den de alta y se importe, vinculalo para poder generar el pedido.
+          </p>
+          <Button variant="outline" onClick={abrirVincular} disabled={ocupado}>
+            <Link2 className="size-4" /> Vincular con cliente del Dragon
+          </Button>
         </div>
       )}
 
@@ -423,6 +495,118 @@ export function AccionesCotizacion({
               }
             >
               <Ban className="size-4" /> Anular
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={dialogo === "pedido"} onOpenChange={(o) => !o && setDialogo(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Pedido para el Dragon · {codigo}</DialogTitle>
+            <DialogDescription>
+              Confirmá la fecha de entrega: es hoy + el plazo de la cotización ({plazoDias} días). Con esa fecha se arman
+              los montajes.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="fecha-pedido">Fecha de entrega</Label>
+            <Input
+              id="fecha-pedido"
+              type="date"
+              value={fechaPedido}
+              min={claveDiaActual()}
+              onChange={(e) => setFechaPedido(e.target.value)}
+              autoFocus
+            />
+            {fechaPedido && <p className="text-xs text-muted-foreground">Entrega: {formatFechaISO(fechaPedido)}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDialogo(null)}>
+              Cancelar
+            </Button>
+            <Button onClick={pedidoDragon} disabled={ocupado || !fechaPedido} className="bg-hud-blue text-white hover:bg-hud-blue/90">
+              <FileDown className="size-4" /> {pendiente ? "Generando…" : "Bajar el pedido (CSV)"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={dialogo === "vincular"} onOpenChange={(o) => !o && setDialogo(null)}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Vincular {prospecto?.nombre} con un cliente del Dragon</DialogTitle>
+            <DialogDescription>
+              Elegí el cliente ya importado del Dragon. La cotización (y las otras de este prospecto) pasan a ese cliente y
+              se habilita el pedido.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <p className="text-mono-label text-[11px] text-muted-foreground">Coinciden por CUIT o nombre</p>
+              {sugeridos === null ? (
+                <p className="text-sm text-muted-foreground">Buscando…</p>
+              ) : sugeridos.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Ninguno parecido. Buscalo abajo.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {sugeridos.map((c) => (
+                    <li key={c.id_cliente}>
+                      <button
+                        type="button"
+                        onClick={() => setElegido(c)}
+                        className={`w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-white/5 ${
+                          elegido?.id_cliente === c.id_cliente ? "border-hud-cyan bg-hud-cyan-soft/30" : "border-hud-line"
+                        }`}
+                      >
+                        <span className="font-mono text-hud-cyan">{c.codigo}</span> {c.razon_social}
+                        <span className="text-muted-foreground">
+                          {[c.cuit ? `CUIT ${c.cuit}` : null, c.ciudad].filter(Boolean).map((x) => ` · ${x}`).join("")}
+                        </span>
+                        {c.motivo && (
+                          <span className={`ml-2 text-xs ${c.motivo === "Mismo CUIT" ? "text-hud-ok" : "text-hud-warn"}`}>
+                            {c.motivo}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="space-y-1">
+              <p className="text-mono-label text-[11px] text-muted-foreground">O buscalo</p>
+              <Buscador<ClienteDragon>
+                placeholder="Código del Dragon o razón social…"
+                buscar={buscarClientes}
+                clave={(c) => c.id_cliente}
+                render={(c) => (
+                  <span>
+                    <span className="font-mono text-hud-cyan">{c.codigo}</span> {c.razon_social}
+                    {c.ciudad && <span className="text-muted-foreground"> · {c.ciudad}</span>}
+                  </span>
+                )}
+                onElegir={setElegido}
+              />
+            </div>
+            {elegido && (
+              <p className="rounded-md border border-hud-cyan/40 bg-hud-cyan-soft/20 px-3 py-2 text-sm">
+                Elegido: <span className="font-mono text-hud-cyan">{elegido.codigo}</span> {elegido.razon_social}
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDialogo(null)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={ocupado || !elegido}
+              onClick={() =>
+                elegido &&
+                correr(() => vincularProspecto(id, elegido.id_cliente), undefined, () => setDialogo(null))
+              }
+            >
+              <Link2 className="size-4" /> {pendiente ? "Vinculando…" : "Vincular"}
             </Button>
           </DialogFooter>
         </DialogContent>

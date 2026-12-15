@@ -20,6 +20,8 @@ const NOMBRES: Record<string, string> = {
   validez_dias: "validez",
   plazo_entrega_dias: "plazo de entrega",
   fecha_entrega: "fecha de entrega",
+  fecha_entrega_pedido: "entrega del pedido",
+  cliente_codigo: "cliente (código)",
   forma_pago: "forma de pago",
   texto_precios: "precios",
   observaciones: "observaciones",

@@ -19,15 +19,17 @@ import type { FichaProducto } from "../renglon-desarrollo";
 import { AltasCotizacion, type AltaRenglon } from "./altas";
 import { EstadoBadge } from "../estado-badge";
 import { AccionesCotizacion } from "../acciones";
-import { CotizacionForm, type EstadoForm } from "../cotizacion-form";
+import { CotizacionForm, type EstadoForm, type Prospecto } from "../cotizacion-form";
+import type { Terminal } from "../renglon-desarrollo";
 import { Historial, type EntradaHistorial } from "./historial";
 
 type Cabecera = {
   id_cotizacion: string;
   codigo: string;
   estado: string;
-  id_cliente: string;
-  cliente_codigo: string;
+  id_cliente: string | null;
+  id_prospecto: string | null;
+  cliente_codigo: string | null;
   cliente_razon_social: string;
   atencion: string | null;
   contacto_email: string | null;
@@ -35,7 +37,7 @@ type Cabecera = {
   fecha: string;
   validez_dias: number;
   plazo_entrega_dias: number;
-  fecha_entrega: string;
+  fecha_entrega_pedido: string | null;
   forma_pago: string;
   texto_precios: string;
   observaciones: string | null;
@@ -141,7 +143,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
 
   // Borrador: se edita.
   if (c.estado === "borrador") {
-    const [{ data: rs }, { config }] = await Promise.all([
+    const [{ data: rs }, { config }, { data: terms }, { data: pro }] = await Promise.all([
       supabase
         .schema("ventas")
         .from("cotizacion_renglones")
@@ -152,8 +154,14 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
         .eq("activo", true)
         .order("orden"),
       leerConfiguracion(supabase),
+      supabase.schema("ventas").rpc("terminales"),
+      c.id_prospecto && !c.id_cliente
+        ? supabase.schema("ventas").from("prospectos").select("*").eq("id_prospecto", c.id_prospecto).maybeSingle()
+        : Promise.resolve({ data: null }),
     ]);
     const renglones = (rs ?? []) as Renglon[];
+    const terminales = (terms ?? []) as Terminal[];
+    const descT = (idT: string | null) => terminales.find((t) => t.id_terminal === idT)?.descripcion ?? null;
     // Fichas de los códigos base (para marcar qué cambió).
     const bases = new Map<string, FichaProducto>();
     await Promise.all(
@@ -165,7 +173,8 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
     );
     const conIva = preciosConIva(c.condicion_iva);
     const inicial: EstadoForm = {
-      cliente: { id: c.id_cliente, codigo: c.cliente_codigo, razon_social: c.cliente_razon_social },
+      cliente: c.id_cliente ? { id: c.id_cliente, codigo: c.cliente_codigo ?? "", razon_social: c.cliente_razon_social } : null,
+      prospecto: (pro as Prospecto | null) ?? null,
       condicion_iva: c.condicion_iva,
       atencion: c.atencion ?? "",
       contacto_email: c.contacto_email ?? "",
@@ -173,7 +182,6 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
       fecha: c.fecha,
       validez_dias: String(c.validez_dias),
       plazo_entrega_dias: String(c.plazo_entrega_dias),
-      fecha_entrega: c.fecha_entrega,
       forma_pago: c.forma_pago,
       texto_precios: c.texto_precios,
       observaciones: c.observaciones ?? "",
@@ -203,7 +211,9 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
             largo: num(r.largo),
             fuerza_n: num(r.fuerza_n),
             terminal_carter: r.terminal_carter,
+            terminal_carter_desc: descT(r.id_terminal_carter),
             terminal_vastago: r.terminal_vastago,
+            terminal_vastago_desc: descT(r.id_terminal_vastago),
           },
           formatNumero
         );
@@ -232,7 +242,11 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
           key={JSON.stringify(inicial)}
           inicial={inicial}
           textos={textosPrecios(config)}
-          id={c.id_cotizacion} codigo={c.codigo} esPrueba={c.es_prueba} />
+          id={c.id_cotizacion}
+          codigo={c.codigo}
+          esPrueba={c.es_prueba}
+          noCotizables={config?.clientes_no_cotizables ?? []}
+        />
         <Historial entradas={historial} />
       </div>
     );
@@ -284,6 +298,13 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
           estado={doc.estado}
           contactoEmail={doc.contacto_email}
           esPrueba={c.es_prueba}
+          plazoDias={doc.plazo_entrega_dias}
+          fechaEntregaPedido={c.fecha_entrega_pedido}
+          prospecto={
+            c.id_cliente === null && c.id_prospecto
+              ? { nombre: doc.prospecto?.nombre ?? c.cliente_razon_social, cuit: doc.prospecto?.cuit ?? null }
+              : null
+          }
         />
       </section>
 
@@ -326,9 +347,24 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <p className="text-mono-label text-[11px] text-muted-foreground">Cliente</p>
-            <p className="font-semibold">{doc.cliente.razon_social}</p>
-            <p className="text-sm text-muted-foreground">N° de cliente {doc.cliente.codigo}</p>
+            <p className="text-mono-label text-[11px] text-muted-foreground">
+              Cliente
+              {c.id_prospecto && (
+                <span className="ml-2 rounded bg-hud-warn/15 px-1.5 py-0.5 text-[10px] font-bold normal-case text-hud-warn">
+                  {c.id_cliente ? "era prospecto" : "PROSPECTO"}
+                </span>
+              )}
+            </p>
+            <p className="font-semibold">{doc.prospecto?.nombre ?? doc.cliente.razon_social}</p>
+            {doc.cliente.codigo ? (
+              <p className="text-sm text-muted-foreground">
+                N° de cliente {doc.cliente.codigo}
+                {doc.prospecto && doc.cliente.razon_social !== doc.prospecto.nombre && ` (${doc.cliente.razon_social})`}
+              </p>
+            ) : (
+              <p className="text-sm text-hud-warn">Todavía no es cliente del Dragon</p>
+            )}
+            {doc.prospecto?.cuit && <p className="text-sm text-muted-foreground">CUIT {doc.prospecto.cuit}</p>}
             <p className="text-sm text-muted-foreground">Condición IVA: {etiquetaCondicion(doc.condicion_iva)}</p>
           </div>
           <div>
@@ -405,7 +441,10 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
             </dd>
             <dt className="text-muted-foreground">Plazo de entrega</dt>
             <dd>
-              {doc.plazo_entrega_dias} días ({formatFechaISO(doc.fecha_entrega)})
+              {doc.plazo_entrega_dias} días
+              {c.fecha_entrega_pedido && (
+                <span className="text-muted-foreground"> · pedido con entrega el {formatFechaISO(c.fecha_entrega_pedido)}</span>
+              )}
             </dd>
             <dt className="text-muted-foreground">Forma de pago</dt>
             <dd>{doc.forma_pago}</dd>

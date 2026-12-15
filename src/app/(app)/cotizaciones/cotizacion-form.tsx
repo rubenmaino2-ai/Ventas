@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CircleAlert, FlaskConical, History, Info, Save, Tag, Trash2, UserRound } from "lucide-react";
+import { CircleAlert, FlaskConical, History, Info, Pencil, Save, Tag, Trash2, UserPlus, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFechaISO, formatNumero, formatPesos, leerNumero, redondear2, sumarDias } from "@/lib/formato";
+import { ProspectoForm, type Prospecto } from "./prospecto-form";
 import {
   CONDICIONES_IVA,
   NOMBRE_CAMBIO,
@@ -18,6 +19,7 @@ import {
   finalDesdeNeto,
   netoDesdeFinal,
   preciosConIva,
+  terminalesTexto,
   type CondicionIva,
 } from "@/lib/cotizaciones";
 import { Buscador } from "./buscador";
@@ -27,12 +29,14 @@ import {
   BotonRearmar,
   RenglonDesarrollo,
   cambiosDesarrollo,
+  faltaInfoDesarrollo,
   type DatosDesarrollo,
   type FichaProducto,
   type Terminal,
 } from "./renglon-desarrollo";
 
 export type ClienteElegido = { id: string; codigo: string; razon_social: string };
+export type { Prospecto };
 
 export type RenglonForm = {
   key: string;
@@ -56,7 +60,9 @@ export type RenglonForm = {
 };
 
 export type EstadoForm = {
+  /** A quién: un cliente del Dragon o un prospecto (nunca los dos). */
   cliente: ClienteElegido | null;
+  prospecto: Prospecto | null;
   condicion_iva: CondicionIva;
   atencion: string;
   contacto_email: string;
@@ -64,7 +70,6 @@ export type EstadoForm = {
   fecha: string;
   validez_dias: string;
   plazo_entrega_dias: string;
-  fecha_entrega: string;
   forma_pago: string;
   texto_precios: string;
   observaciones: string;
@@ -89,6 +94,7 @@ type Producto = {
   en_desarrollo: string | null;
 };
 type Cliente = { id_cliente: string; codigo: string; razon_social: string; ciudad: string | null };
+type ProspectoBusqueda = Prospecto & { cliente_convertido_nombre: string | null };
 type Contacto = { id_contacto: string; nombre: string; email: string | null; telefono: string | null };
 type UltimoPrecio = {
   codigo_nv: string;
@@ -144,15 +150,17 @@ function huella(f: EstadoForm) {
 
 /** Descripción automática de un renglón a desarrollar. */
 function descAuto(d: DatosDesarrollo, terminales: Terminal[]) {
-  const cod = (id: string | null) => terminales.find((t) => t.id_terminal === id)?.codigo ?? null;
+  const t = (id: string | null) => terminales.find((x) => x.id_terminal === id);
   return descripcionDesarrollo(
     {
       codigo_base: d.base?.codigo_nv ?? null,
       carrera: leerNumero(d.carrera),
       largo: leerNumero(d.largo),
       fuerza_n: leerNumero(d.fuerza),
-      terminal_carter: cod(d.id_tc),
-      terminal_vastago: cod(d.id_tv),
+      terminal_carter: t(d.id_tc)?.codigo ?? null,
+      terminal_carter_desc: t(d.id_tc)?.descripcion ?? null,
+      terminal_vastago: t(d.id_tv)?.codigo ?? null,
+      terminal_vastago_desc: t(d.id_tv)?.descripcion ?? null,
     },
     formatNumero
   );
@@ -166,6 +174,7 @@ export function CotizacionForm({
   esPrueba = false,
   clienteInicial,
   idAsistencia,
+  noCotizables = [],
 }: {
   inicial: EstadoForm;
   textos: TextosPrecios;
@@ -176,6 +185,8 @@ export function CotizacionForm({
   clienteInicial?: ClienteElegido | null;
   /** Asistencia (AST-) desde la que se crea: se vinculan las dos al guardar. */
   idAsistencia?: string | null;
+  /** Códigos del Dragon a cuyo nombre no se cotiza (Configuración; ej. 9 = NV Resortes). */
+  noCotizables?: string[];
 }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -190,6 +201,9 @@ export function CotizacionForm({
   const [terminales, setTerminales] = useState<Terminal[]>([]);
   const [coinciden, setCoinciden] = useState<Record<string, string[]>>({});
   const [aviso, setAviso] = useState<AvisoConversion | null>(null);
+  // Cliente del Dragon o prospecto (alguien que todavía no es cliente).
+  const [modo, setModo] = useState<"cliente" | "prospecto">(inicial.prospecto ? "prospecto" : "cliente");
+  const [editandoProspecto, setEditandoProspecto] = useState<"nuevo" | "editar" | null>(null);
   const precioRefs = useRef<Record<string, HTMLInputElement | null>>({});
   // Renglones a los que ya se les puso el precio de lista (una sola vez: si
   // después lo borran o lo cambian, no se vuelve a pisar).
@@ -209,16 +223,9 @@ export function CotizacionForm({
   const conIva = preciosConIva(f.condicion_iva);
   const ivaPct = leerNumero(f.iva_pct) ?? 0;
 
-  // Fecha de entrega = fecha + plazo (se recalcula al cambiar fecha o plazo;
-  // después se puede editar a mano).
-  function cambiarFechaOPlazo(cambios: Partial<Pick<EstadoForm, "fecha" | "plazo_entrega_dias">>) {
-    setF((p) => {
-      const n = { ...p, ...cambios };
-      const plazo = leerNumero(n.plazo_entrega_dias);
-      if (n.fecha && plazo !== null) n.fecha_entrega = sumarDias(n.fecha, plazo);
-      return n;
-    });
-  }
+  /** Descripción de un terminal por su código (para los códigos del catálogo). */
+  const descTerminal = (codigo: string | null | undefined) =>
+    codigo ? (terminales.find((t) => t.codigo === codigo)?.descripcion ?? null) : null;
 
   /**
    * Cambio de condición de IVA: los precios pasan a la otra base (sin IVA ↔
@@ -394,10 +401,26 @@ export function CotizacionForm({
     [supabase]
   );
 
+  const buscarProspectos = useCallback(
+    async (texto: string) => {
+      const { data, error } = await supabase.schema("ventas").rpc("buscar_prospectos", { p_texto: texto, p_limite: 15 });
+      if (error) toast.error(error.message);
+      return (data ?? []) as ProspectoBusqueda[];
+    },
+    [supabase]
+  );
+
   async function elegirCliente(c: Cliente) {
+    if (noCotizables.includes(c.codigo.trim())) {
+      toast.warning(
+        `No se cotiza a nombre de ${c.razon_social} (${c.codigo.trim()}). Si todavía no es cliente del Dragon, cotizale como prospecto.`
+      );
+      setModo("prospecto");
+      return;
+    }
     setContactos([]);
     setCondListaDe(null);
-    set("cliente", { id: c.id_cliente, codigo: c.codigo, razon_social: c.razon_social });
+    setF((p) => ({ ...p, cliente: { id: c.id_cliente, codigo: c.codigo, razon_social: c.razon_social }, prospecto: null }));
     // Precarga la condición de IVA (situación fiscal del Dragon; si no hay,
     // la elegida antes o la de sus facturas) y su descuento habitual como
     // descuento general, si todavía no se cargó uno. Todo editable.
@@ -414,6 +437,38 @@ export function CotizacionForm({
       set("descuento_pct", formatNumero(Number(s.descuento_pct)));
       toast.info(`Descuento habitual del cliente en el Dragon: ${formatNumero(Number(s.descuento_pct))} %.`);
     }
+  }
+
+  /**
+   * Prospecto elegido (o recién creado): su situación fiscal define el IVA
+   * como la de un cliente, y su contacto completa "Atención" si está vacío.
+   * Si ya se vinculó con un cliente del Dragon, se cotiza a ese cliente.
+   */
+  function elegirProspecto(p: Prospecto) {
+    if (p.id_cliente_convertido && p.cliente_convertido_codigo) {
+      toast.info(`${p.nombre} ya es cliente del Dragon (${p.cliente_convertido_codigo}): se cotiza a ese cliente.`);
+      setModo("cliente");
+      void elegirCliente({
+        id_cliente: p.id_cliente_convertido,
+        codigo: p.cliente_convertido_codigo,
+        razon_social: p.cliente_convertido_nombre ?? p.nombre,
+        ciudad: null,
+      });
+      return;
+    }
+    setContactos([]);
+    setInfoCond(null);
+    setSug(null);
+    setEditandoProspecto(null);
+    setF((x) => ({
+      ...x,
+      cliente: null,
+      prospecto: p,
+      atencion: x.atencion || p.contacto || "",
+      contacto_email: x.contacto_email || p.email || "",
+      contacto_telefono: x.contacto_telefono || p.telefono || "",
+    }));
+    cambiarCondicion(p.condicion_iva, "Situación fiscal del prospecto");
   }
 
   // Desde el Asistente: el cliente entra por el mismo camino que al elegirlo.
@@ -542,8 +597,15 @@ export function CotizacionForm({
   const validaHasta = f.fecha && leerNumero(f.validez_dias) !== null ? sumarDias(f.fecha, leerNumero(f.validez_dias)!) : "";
 
   async function guardar(): Promise<boolean> {
-    if (!f.cliente) {
-      toast.error("Elegí un cliente.");
+    if (!f.cliente && !f.prospecto) {
+      toast.error("Elegí un cliente del Dragon o un prospecto.");
+      return false;
+    }
+    const sinInfo = f.renglones.findIndex((r) => r.a_desarrollar && r.dev && faltaInfoDesarrollo(r.dev));
+    if (sinInfo >= 0) {
+      toast.error(
+        `Renglón ${sinInfo + 1}: falta información del producto a desarrollar. Cargá las medidas, el código en el que se basa o las observaciones técnicas.`
+      );
       return false;
     }
     // Antes de guardar un renglón a desarrollar, avisa si ya hay códigos que cumplen.
@@ -565,7 +627,8 @@ export function CotizacionForm({
     const payload: CotizacionPayload = {
       id_cotizacion: id ?? null,
       id_asistencia: id ? null : (idAsistencia ?? null),
-      id_cliente: f.cliente.id,
+      id_cliente: f.cliente?.id ?? null,
+      id_prospecto: f.cliente ? null : (f.prospecto?.id_prospecto ?? null),
       condicion_iva: f.condicion_iva,
       atencion: f.atencion,
       contacto_email: f.contacto_email,
@@ -573,7 +636,6 @@ export function CotizacionForm({
       fecha: f.fecha,
       validez_dias: leerNumero(f.validez_dias) ?? 0,
       plazo_entrega_dias: leerNumero(f.plazo_entrega_dias) ?? 0,
-      fecha_entrega: f.fecha_entrega,
       forma_pago: f.forma_pago,
       texto_precios: f.texto_precios,
       observaciones: f.observaciones,
@@ -637,41 +699,154 @@ export function CotizacionForm({
 
   return (
     <div className="space-y-5">
-      {/* Cliente */}
+      {/* Cliente del Dragon o prospecto */}
       <section className="corner-bracket space-y-4 rounded-md border border-hud-line bg-hud-panel p-4">
-        <p className="text-mono-label text-xs font-bold text-muted-foreground">Cliente</p>
-        {f.cliente ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hud-line-strong bg-black/20 px-3 py-2">
-            <p>
-              <span className="font-mono text-sm text-hud-cyan">{f.cliente.codigo}</span>{" "}
-              <span className="font-semibold">{f.cliente.razon_social}</span>
-            </p>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                set("cliente", null);
-                setInfoCond(null);
-                setSug(null);
-              }}
-            >
-              Cambiar
-            </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-mono-label text-xs font-bold text-muted-foreground">Cliente</p>
+          <div className="flex rounded-md border border-hud-line p-0.5 text-xs" role="tablist">
+            {(
+              [
+                ["cliente", "Cliente del Dragon"],
+                ["prospecto", "Prospecto (todavía no es cliente)"],
+              ] as const
+            ).map(([valor, etiqueta]) => (
+              <button
+                key={valor}
+                type="button"
+                role="tab"
+                aria-selected={modo === valor}
+                className={`rounded px-3 py-1 ${modo === valor ? "bg-hud-cyan-soft font-semibold text-hud-cyan" : "text-muted-foreground hover:text-foreground"}`}
+                onClick={() => {
+                  setModo(valor);
+                  setEditandoProspecto(null);
+                }}
+              >
+                {etiqueta}
+              </button>
+            ))}
           </div>
-        ) : (
-          <Buscador<Cliente>
-            placeholder="Buscar cliente por código del Dragon o razón social…"
-            buscar={buscarClientes}
-            clave={(c) => c.id_cliente}
-            autoFocus
-            render={(c) => (
-              <span>
-                <span className="font-mono text-hud-cyan">{c.codigo}</span> {c.razon_social}
-                {c.ciudad && <span className="text-muted-foreground"> · {c.ciudad}</span>}
-              </span>
+        </div>
+
+        {modo === "cliente" &&
+          (f.cliente ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hud-line-strong bg-black/20 px-3 py-2">
+              <p>
+                <span className="font-mono text-sm text-hud-cyan">{f.cliente.codigo}</span>{" "}
+                <span className="font-semibold">{f.cliente.razon_social}</span>
+              </p>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  set("cliente", null);
+                  setInfoCond(null);
+                  setSug(null);
+                }}
+              >
+                Cambiar
+              </Button>
+            </div>
+          ) : (
+            <>
+              <Buscador<Cliente>
+                placeholder="Buscar cliente por código del Dragon o razón social…"
+                buscar={buscarClientes}
+                clave={(c) => c.id_cliente}
+                autoFocus={!f.prospecto}
+                render={(c) => (
+                  <span>
+                    <span className="font-mono text-hud-cyan">{c.codigo}</span> {c.razon_social}
+                    {c.ciudad && <span className="text-muted-foreground"> · {c.ciudad}</span>}
+                  </span>
+                )}
+                onElegir={elegirCliente}
+              />
+              {f.prospecto && (
+                <p className="text-xs text-hud-warn">
+                  Ahora está a nombre del prospecto {f.prospecto.nombre}. Si elegís un cliente, deja de ser del prospecto.
+                </p>
+              )}
+            </>
+          ))}
+
+        {modo === "prospecto" && (
+          <div className="space-y-2">
+            {f.prospecto && editandoProspecto === null && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hud-line-strong bg-black/20 px-3 py-2">
+                <p>
+                  <span className="rounded bg-hud-warn/15 px-1.5 py-0.5 text-[10px] font-bold text-hud-warn">PROSPECTO</span>{" "}
+                  <span className="font-semibold">{f.prospecto.nombre}</span>
+                  <span className="text-sm text-muted-foreground">
+                    {[f.prospecto.contacto, f.prospecto.telefono, f.prospecto.email, f.prospecto.cuit ? `CUIT ${f.prospecto.cuit}` : null]
+                      .filter(Boolean)
+                      .map((x) => ` · ${x}`)
+                      .join("")}
+                  </span>
+                </p>
+                <div className="flex gap-1">
+                  <Button variant="ghost" size="sm" onClick={() => setEditandoProspecto("editar")}>
+                    <Pencil className="size-3.5" /> Editar
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      set("prospecto", null);
+                      setEditandoProspecto(null);
+                    }}
+                  >
+                    Cambiar
+                  </Button>
+                </div>
+              </div>
             )}
-            onElegir={elegirCliente}
-          />
+            {!f.prospecto && editandoProspecto === null && (
+              <div className="flex flex-wrap items-start gap-2">
+                <div className="min-w-[280px] flex-1">
+                  <Buscador<ProspectoBusqueda>
+                    placeholder="Buscar un prospecto ya cargado (nombre, contacto o CUIT)…"
+                    buscar={buscarProspectos}
+                    clave={(p) => p.id_prospecto}
+                    autoFocus
+                    render={(p) => (
+                      <span>
+                        <span className="font-semibold">{p.nombre}</span>
+                        <span className="text-muted-foreground">
+                          {[p.contacto, p.telefono].filter(Boolean).map((x) => ` · ${x}`).join("")}
+                        </span>
+                        {p.id_cliente_convertido && (
+                          <span className="ml-2 text-xs text-hud-ok">ya es cliente {p.cliente_convertido_codigo}</span>
+                        )}
+                      </span>
+                    )}
+                    onElegir={elegirProspecto}
+                  />
+                </div>
+                <Button variant="outline" onClick={() => setEditandoProspecto("nuevo")}>
+                  <UserPlus className="size-4" /> Nuevo prospecto
+                </Button>
+              </div>
+            )}
+            {editandoProspecto && (
+              <ProspectoForm
+                inicial={editandoProspecto === "editar" ? f.prospecto : null}
+                onGuardado={(p) => {
+                  setEditandoProspecto(null);
+                  elegirProspecto(p);
+                }}
+                onCancelar={() => setEditandoProspecto(null)}
+              />
+            )}
+            {f.cliente && (
+              <p className="text-xs text-hud-warn">
+                Ahora está a nombre del cliente {f.cliente.codigo} {f.cliente.razon_social}. Si elegís un prospecto, deja de ser del cliente.
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Para alguien que todavía no está en el Dragon. Se cotiza igual (PDF, mail, WhatsApp); si la aprueba, hay que
+              darlo de alta en el Dragon y vincularlo antes de generar el pedido.
+            </p>
+          </div>
         )}
 
         <div className="grid gap-3 sm:grid-cols-4">
@@ -777,10 +952,10 @@ export function CotizacionForm({
         <p className="text-mono-label text-xs font-bold text-muted-foreground">
           Condiciones <span className="font-normal normal-case tracking-normal">(vienen de Configuración; se pueden cambiar)</span>
         </p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-1">
             <Label htmlFor="fecha">Fecha</Label>
-            <Input id="fecha" type="date" value={f.fecha} onChange={(e) => cambiarFechaOPlazo({ fecha: e.target.value })} />
+            <Input id="fecha" type="date" value={f.fecha} onChange={(e) => set("fecha", e.target.value)} />
           </div>
           <div className="space-y-1">
             <Label htmlFor="validez">Validez (días)</Label>
@@ -798,17 +973,9 @@ export function CotizacionForm({
               id="plazo"
               inputMode="numeric"
               value={f.plazo_entrega_dias}
-              onChange={(e) => cambiarFechaOPlazo({ plazo_entrega_dias: e.target.value })}
+              onChange={(e) => set("plazo_entrega_dias", e.target.value)}
             />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="entrega">Fecha de entrega</Label>
-            <Input
-              id="entrega"
-              type="date"
-              value={f.fecha_entrega}
-              onChange={(e) => set("fecha_entrega", e.target.value)}
-            />
+            <p className="text-xs text-muted-foreground">La fecha se elige al generar el pedido.</p>
           </div>
           <div className="space-y-1">
             <Label htmlFor="descuento">Descuento general (%)</Label>
@@ -903,9 +1070,12 @@ export function CotizacionForm({
                   r.carrera ? `Carrera ${formatNumero(r.carrera)} mm` : null,
                   r.largo ? `Largo ${formatNumero(r.largo)} mm` : null,
                   r.fuerza_n ? `${formatNumero(r.fuerza_n)} N` : null,
-                  r.terminal_carter || r.terminal_vastago
-                    ? `Terminales ${r.terminal_carter ?? "—"} / ${r.terminal_vastago ?? "—"}`
-                    : null,
+                  terminalesTexto({
+                    terminal_carter: r.terminal_carter,
+                    terminal_vastago: r.terminal_vastago,
+                    terminal_carter_desc: descTerminal(r.terminal_carter),
+                    terminal_vastago_desc: descTerminal(r.terminal_vastago),
+                  }) || null,
                 ]
                   .filter(Boolean)
                   .join(" · ");
@@ -1033,9 +1203,12 @@ export function CotizacionForm({
                       p.carrera ? `Carrera ${formatNumero(p.carrera)}` : null,
                       p.largo ? `Largo ${formatNumero(p.largo)}` : null,
                       p.fuerza_n ? `${formatNumero(p.fuerza_n)} N` : null,
-                      p.terminal_carter || p.terminal_vastago
-                        ? `Terminales: ${p.terminal_carter ?? "—"} / ${p.terminal_vastago ?? "—"}`
-                        : null,
+                      terminalesTexto({
+                        terminal_carter: p.terminal_carter,
+                        terminal_vastago: p.terminal_vastago,
+                        terminal_carter_desc: descTerminal(p.terminal_carter),
+                        terminal_vastago_desc: descTerminal(p.terminal_vastago),
+                      }) || null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

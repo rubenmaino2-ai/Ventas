@@ -14,7 +14,7 @@ type Fila = {
   id_cotizacion: string;
   codigo: string;
   estado: string;
-  cliente_codigo: string;
+  cliente_codigo: string | null;
   cliente_razon_social: string;
   atencion: string | null;
   fecha: string;
@@ -24,7 +24,8 @@ type Fila = {
   renglones: number;
   total: number;
   pedido_nro: string | null;
-  id_cliente: string;
+  id_cliente: string | null;
+  id_prospecto: string | null;
   pendientes_alta: number;
   motivo_anulacion: string | null;
 };
@@ -270,10 +271,17 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                   </td>
                   <td className="px-3 py-2 tabular-nums">{formatFechaISO(c.fecha)}</td>
                   <td className="px-3 py-2">
-                    <Link href={`/clientes/${c.id_cliente}`} className="hover:underline">
-                      <span className="font-mono text-xs text-muted-foreground">{c.cliente_codigo}</span>{" "}
-                      {c.cliente_razon_social}
-                    </Link>
+                    {c.id_cliente ? (
+                      <Link href={`/clientes/${c.id_cliente}`} className="hover:underline">
+                        <span className="font-mono text-xs text-muted-foreground">{c.cliente_codigo}</span>{" "}
+                        {c.cliente_razon_social}
+                      </Link>
+                    ) : (
+                      <Link href="/prospectos" className="hover:underline" title="Todavía no es cliente del Dragon">
+                        <span className="rounded bg-hud-warn/15 px-1.5 text-[10px] font-bold text-hud-warn">PROSPECTO</span>{" "}
+                        {c.cliente_razon_social}
+                      </Link>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">{c.atencion ?? "—"}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatPesos(c.total)}</td>

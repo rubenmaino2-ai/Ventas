@@ -2,13 +2,20 @@ import Link from "next/link";
 import { ArrowLeft, CircleAlert } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { claveDiaActual } from "@/lib/fechas";
-import { formatNumero, sumarDias } from "@/lib/formato";
+import { formatNumero } from "@/lib/formato";
 import { mensajeError } from "@/lib/sesion";
-import { descripcionDesarrollo } from "@/lib/cotizaciones";
+import { descripcionDesarrollo, preciosConIva } from "@/lib/cotizaciones";
 import { leerAsistencia } from "@/lib/asistencias";
 import { leerConfiguracion, textosPrecios } from "../datos";
-import { CotizacionForm, nuevaClaveRenglon, type ClienteElegido, type EstadoForm, type RenglonForm } from "../cotizacion-form";
-import type { FichaProducto } from "../renglon-desarrollo";
+import {
+  CotizacionForm,
+  nuevaClaveRenglon,
+  type ClienteElegido,
+  type EstadoForm,
+  type Prospecto,
+  type RenglonForm,
+} from "../cotizacion-form";
+import type { FichaProducto, Terminal } from "../renglon-desarrollo";
 
 /** Renglón que arma ventas.asistencia_para_cotizacion(). */
 type RenglonAsistencia = {
@@ -44,8 +51,12 @@ type DesdeAsistencia = {
  * Con ?asistencia=ID (botón "Crear cotización" del Asistente) arranca con el
  * cliente y un renglón: el código sugerido, o "A desarrollar" con sus medidas.
  */
-export default async function NuevaCotizacionPage({ searchParams }: { searchParams: Promise<{ asistencia?: string }> }) {
-  const { asistencia } = await searchParams;
+export default async function NuevaCotizacionPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ asistencia?: string; prospecto?: string }>;
+}) {
+  const { asistencia, prospecto: idProspecto } = await searchParams;
   const supabase = await createClient();
   const { config, error } = await leerConfiguracion(supabase);
 
@@ -102,6 +113,9 @@ export default async function NuevaCotizacionPage({ searchParams }: { searchPara
         base = ((f ?? []) as FichaProducto[])[0] ?? null;
       }
       const fuerza = r.fuerza_n === null ? null : Math.round(Number(r.fuerza_n));
+      const { data: terms } = await supabase.schema("ventas").rpc("terminales");
+      const descT = (idT: string | null | undefined) =>
+        ((terms ?? []) as Terminal[]).find((x) => x.id_terminal === idT)?.descripcion ?? null;
       const tc = r.id_terminal_carter ? (a?.opcion.tc ?? null) : null;
       const tv = r.id_terminal_vastago ? (a?.opcion.tv ?? null) : null;
       renglones = [
@@ -111,7 +125,16 @@ export default async function NuevaCotizacionPage({ searchParams }: { searchPara
           id_producto: null,
           codigo_nv: null,
           descripcion: descripcionDesarrollo(
-            { codigo_base: base?.codigo_nv ?? null, carrera: n(r.carrera), largo: n(r.largo), fuerza_n: fuerza, terminal_carter: tc, terminal_vastago: tv },
+            {
+              codigo_base: base?.codigo_nv ?? null,
+              carrera: n(r.carrera),
+              largo: n(r.largo),
+              fuerza_n: fuerza,
+              terminal_carter: tc,
+              terminal_carter_desc: descT(r.id_terminal_carter),
+              terminal_vastago: tv,
+              terminal_vastago_desc: descT(r.id_terminal_vastago),
+            },
             formatNumero
           ),
           desc_auto: true,
@@ -139,19 +162,27 @@ export default async function NuevaCotizacionPage({ searchParams }: { searchPara
     }
   }
 
+  // "Cotizar" desde la lista de prospectos: arranca a su nombre, con su
+  // situación fiscal (define el IVA) y su contacto.
+  const { data: pro } = idProspecto
+    ? await supabase.schema("ventas").from("prospectos").select("*").eq("id_prospecto", idProspecto).eq("activo", true).maybeSingle()
+    : { data: null };
+  const prospecto = pro && !(pro as Prospecto).id_cliente_convertido ? (pro as Prospecto) : null;
+  const textos = textosPrecios(config);
+
   const hoy = claveDiaActual();
   const inicial: EstadoForm = {
     cliente: null,
-    condicion_iva: "responsable_inscripto",
-    atencion: desde?.contacto ?? "",
-    contacto_email: desde?.contacto_email ?? "",
-    contacto_telefono: desde?.contacto_telefono ?? "",
+    prospecto,
+    condicion_iva: prospecto?.condicion_iva ?? "responsable_inscripto",
+    atencion: desde?.contacto ?? prospecto?.contacto ?? "",
+    contacto_email: desde?.contacto_email ?? prospecto?.email ?? "",
+    contacto_telefono: desde?.contacto_telefono ?? prospecto?.telefono ?? "",
     fecha: hoy,
     validez_dias: String(config.validez_dias),
     plazo_entrega_dias: String(config.plazo_entrega_dias),
-    fecha_entrega: sumarDias(hoy, config.plazo_entrega_dias),
     forma_pago: config.forma_pago,
-    texto_precios: config.texto_precios,
+    texto_precios: prospecto && preciosConIva(prospecto.condicion_iva) ? textos.conIva : config.texto_precios,
     observaciones: "",
     descuento_pct: "0",
     iva_pct: formatNumero(config.iva_pct),
@@ -175,15 +206,16 @@ export default async function NuevaCotizacionPage({ searchParams }: { searchPara
             </Link>
             {desde.id_cliente
               ? "."
-              : ". Para cotizar hay que cargarlo primero en el Dragon. El instructivo se puede mandar igual. Si ya está, buscalo abajo."}
+              : ". No tiene cliente del Dragon: si ya está, buscalo abajo; si no, cotizale como prospecto."}
           </p>
         )}
       </div>
       <CotizacionForm
         inicial={inicial}
-        textos={textosPrecios(config)}
+        textos={textos}
         clienteInicial={clienteInicial}
         idAsistencia={desde?.id_asistencia ?? null}
+        noCotizables={config.clientes_no_cotizables ?? []}
       />
     </div>
   );

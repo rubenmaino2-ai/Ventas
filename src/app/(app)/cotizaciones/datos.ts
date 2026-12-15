@@ -41,6 +41,8 @@ export type Configuracion = {
   tope_vastago_10: number;
   tope_vastago_12: number;
   espacio_muerto_mm: number;
+  /** Códigos del Dragon a cuyo nombre no se cotiza (ej. 9 = NV Resortes): se usa un prospecto. */
+  clientes_no_cotizables: string[];
   actualizado_en: string;
 };
 

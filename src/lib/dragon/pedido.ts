@@ -16,7 +16,9 @@ import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "@/lib/
  *   2. Código de cliente del Dragon
  *   3. Código NV del artículo
  *   4. Cantidad
- *   5. Fecha de entrega, AAAAMMDD
+ *   5. Fecha de entrega, AAAAMMDD. La cotización ya no la lleva (solo el
+ *      plazo en días): se elige al generar el pedido (hoy + plazo, editable)
+ *      y con ella se arman los montajes.
  *   6. Precio unitario, decimal con PUNTO (15.50). Con coma el Dragon da error.
  *      Sin IVA o con IVA incluido según Configuración ("Precio que recibe el
  *      Dragon"), por separado para Responsable Inscripto y para el resto.
@@ -71,9 +73,20 @@ export function dragonConIva(doc: DocumentoCotizacion) {
   return ri ? !!doc.dragon?.precio_con_iva_ri : !!doc.dragon?.precio_con_iva_otros;
 }
 
-/** Qué lleva el pedido: una línea por renglón de la cotización. */
-export function armarPedidoDragon(doc: DocumentoCotizacion, hoy: string = hoyAAAAMMDD()): LineaPedidoDragon[] {
-  if (!doc.cliente?.codigo) throw new Error("La cotización no tiene código de cliente del Dragon.");
+/** Mensaje cuando la cotización es de un prospecto todavía no vinculado. */
+export const FALTA_CLIENTE_DRAGON = "Dar de alta el cliente en el Dragon y vincularlo.";
+
+/**
+ * Qué lleva el pedido: una línea por renglón de la cotización.
+ * `fechaEntrega` = "AAAA-MM-DD" elegida al generarlo.
+ */
+export function armarPedidoDragon(
+  doc: DocumentoCotizacion,
+  fechaEntrega: string,
+  hoy: string = hoyAAAAMMDD()
+): LineaPedidoDragon[] {
+  if (doc.falta_cliente || !doc.cliente?.codigo) throw new Error(FALTA_CLIENTE_DRAGON);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaEntrega ?? "")) throw new Error("Falta la fecha de entrega del pedido.");
   if (!doc.renglones.length) throw new Error("La cotización no tiene renglones.");
 
   const faltan = doc.renglones.filter((r) => !r.codigo_nv);
@@ -85,15 +98,16 @@ export function armarPedidoDragon(doc: DocumentoCotizacion, hoy: string = hoyAAA
     );
   }
   const conIva = dragonConIva(doc);
+  const cliente = doc.cliente.codigo;
 
   return doc.renglones.map((r) => {
     if (!r.codigo_nv) throw new Error(`El renglón ${r.orden} no tiene código NV.`);
     return {
       fechaPedido: hoy,
-      cliente: doc.cliente.codigo.trim(),
+      cliente: cliente.trim(),
       codigo: r.codigo_nv.trim(),
       cantidad: r.cantidad,
-      fechaEntrega: aAAAAMMDD(doc.fecha_entrega),
+      fechaEntrega: aAAAAMMDD(fechaEntrega),
       precioUnitario: conIva ? (r.precio_final ?? finalDesdeNeto(r.precio_unitario, doc.iva_pct)) : r.precio_unitario,
       observaciones: doc.codigo,
       descuentoPct: doc.descuento_pct ?? 0,

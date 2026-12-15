@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Lightbulb, RotateCcw, X } from "lucide-react";
+import { CircleAlert, Lightbulb, RotateCcw, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { NOMBRE_CAMBIO } from "@/lib/cotizaciones";
+import { NOMBRE_CAMBIO, terminalTexto } from "@/lib/cotizaciones";
 import { formatNumero, leerNumero } from "@/lib/formato";
 import { Buscador } from "./buscador";
 
@@ -54,6 +54,23 @@ export function cambiosDesarrollo(d: DatosDesarrollo): string[] {
   if ((d.id_tc ?? null) !== (b.id_terminal_carter ?? null)) c.push("terminal_carter");
   if ((d.id_tv ?? null) !== (b.id_terminal_vastago ?? null)) c.push("terminal_vastago");
   return c;
+}
+
+/**
+ * Renglón a desarrollar sin información: ni observaciones técnicas, ni
+ * medidas, ni código base. Con observaciones técnicas alcanza (las medidas
+ * dejan de ser obligatorias); la base valida lo mismo al guardar.
+ */
+export function faltaInfoDesarrollo(d: DatosDesarrollo) {
+  return (
+    !d.obs_tec.trim() &&
+    !d.base &&
+    leerNumero(d.carrera) === null &&
+    leerNumero(d.largo) === null &&
+    leerNumero(d.fuerza) === null &&
+    !d.id_tc &&
+    !d.id_tv
+  );
 }
 
 /**
@@ -142,7 +159,13 @@ export function RenglonDesarrollo({
     cambios.includes(campo) ? (
       <p className="text-[11px] text-hud-warn">Cambia · base: {valor ?? "—"}</p>
     ) : null;
-  const codTerminal = (id: string | null | undefined) => terminales.find((t) => t.id_terminal === id)?.codigo ?? null;
+  const codTerminal = (id: string | null | undefined) => {
+    const t = terminales.find((x) => x.id_terminal === id);
+    return t ? terminalTexto(t.codigo, t.descripcion) : null;
+  };
+  const descDeCodigo = (codigo: string | null) => terminales.find((x) => x.codigo === codigo)?.descripcion ?? null;
+  const sinInfo = faltaInfoDesarrollo(datos);
+  const conObs = !!datos.obs_tec.trim();
 
   return (
     <div className="mt-2 space-y-3 rounded-md border border-dashed border-hud-warn/50 bg-hud-warn/5 p-3">
@@ -221,8 +244,7 @@ export function RenglonDesarrollo({
             <option value="">—</option>
             {terminales.map((t) => (
               <option key={t.id_terminal} value={t.id_terminal}>
-                {t.codigo}
-                {t.descripcion ? ` · ${t.descripcion}` : ""}
+                {terminalTexto(t.codigo, t.descripcion)}
               </option>
             ))}
           </select>
@@ -238,8 +260,7 @@ export function RenglonDesarrollo({
             <option value="">—</option>
             {terminales.map((t) => (
               <option key={t.id_terminal} value={t.id_terminal}>
-                {t.codigo}
-                {t.descripcion ? ` · ${t.descripcion}` : ""}
+                {terminalTexto(t.codigo, t.descripcion)}
               </option>
             ))}
           </select>
@@ -249,7 +270,24 @@ export function RenglonDesarrollo({
 
       <div className="space-y-1">
         <Label className="text-xs">Observaciones técnicas (van a Producción, no al PDF)</Label>
-        <Textarea rows={2} value={datos.obs_tec} onChange={(e) => set({ obs_tec: e.target.value })} />
+        <Textarea
+          rows={2}
+          value={datos.obs_tec}
+          placeholder="Ej.: según muestra del cliente, mismo largo que el original con más fuerza…"
+          onChange={(e) => set({ obs_tec: e.target.value })}
+          className={sinInfo ? "border-hud-warn" : ""}
+        />
+        {sinInfo ? (
+          <p className="flex items-start gap-1 text-[11px] text-hud-warn">
+            <CircleAlert className="mt-px size-3 shrink-0" />
+            Falta información: cargá las medidas (carrera, largo, fuerza, terminales), el código en el que se basa o
+            las observaciones técnicas.
+          </p>
+        ) : (
+          conObs && (
+            <p className="text-[11px] text-muted-foreground">Con observaciones técnicas, las medidas no son obligatorias.</p>
+          )
+        )}
       </div>
 
       {sugeridos.length > 0 && (
@@ -268,7 +306,10 @@ export function RenglonDesarrollo({
                       p.carrera ? `C ${formatNumero(p.carrera)}` : null,
                       p.largo ? `L ${formatNumero(p.largo)}` : null,
                       p.fuerza_n ? `${formatNumero(p.fuerza_n)} N` : null,
-                      `${p.terminal_carter ?? "—"} / ${p.terminal_vastago ?? "—"}`,
+                      `Cárter ${terminalTexto(p.terminal_carter, descDeCodigo(p.terminal_carter))} · Vástago ${terminalTexto(
+                        p.terminal_vastago,
+                        descDeCodigo(p.terminal_vastago)
+                      )}`,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

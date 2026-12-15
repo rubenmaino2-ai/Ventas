@@ -227,7 +227,9 @@ export function CotizacionPDF({
         <Text
           fixed
           style={s.continua}
-          render={({ pageNumber }) => (pageNumber > 1 ? `COTIZACIÓN ${doc.codigo} · ${doc.cliente.razon_social} · CONTINUACIÓN` : "")}
+          render={({ pageNumber }) =>
+            pageNumber > 1 ? `COTIZACIÓN ${doc.codigo} · ${doc.prospecto?.nombre ?? doc.cliente.razon_social} · CONTINUACIÓN` : ""
+          }
         />
 
         {/* Encabezado */}
@@ -253,8 +255,19 @@ export function CotizacionPDF({
         <View style={s.cliente}>
           <View style={s.clienteCol}>
             <Text style={s.etiqueta}>Cliente</Text>
-            <Text style={s.clienteNombre}>{doc.cliente.razon_social}</Text>
-            <Text style={s.clienteDato}>N° de cliente {doc.cliente.codigo}</Text>
+            {doc.prospecto ? (
+              // Prospecto (todavía no es cliente del Dragon): sus datos, sin N° de cliente.
+              <>
+                <Text style={s.clienteNombre}>{doc.prospecto.nombre}</Text>
+                {doc.prospecto.cuit ? <Text style={s.clienteDato}>CUIT {doc.prospecto.cuit}</Text> : null}
+                {doc.prospecto.telefono ? <Text style={s.clienteDato}>Tel. {doc.prospecto.telefono}</Text> : null}
+              </>
+            ) : (
+              <>
+                <Text style={s.clienteNombre}>{doc.cliente.razon_social}</Text>
+                {doc.cliente.codigo ? <Text style={s.clienteDato}>N° de cliente {doc.cliente.codigo}</Text> : null}
+              </>
+            )}
             <Text style={s.clienteDato}>Condición IVA: {etiquetaCondicion(doc.condicion_iva)}</Text>
           </View>
           <View style={s.clienteCol}>
@@ -313,10 +326,7 @@ export function CotizacionPDF({
               clave="Validez"
               valor={`${doc.validez_dias} días (hasta el ${formatFechaISO(doc.valida_hasta)})`}
             />
-            <Condicion
-              clave="Plazo de entrega"
-              valor={`${doc.plazo_entrega_dias} días (${formatFechaISO(doc.fecha_entrega)})`}
-            />
+            <Condicion clave="Plazo de entrega" valor={`${doc.plazo_entrega_dias} días`} />
             <Condicion clave="Forma de pago" valor={doc.forma_pago} />
             {doc.observaciones ? <Condicion clave="Observaciones" valor={doc.observaciones} /> : null}
 
@@ -354,9 +364,11 @@ export function CotizacionPDF({
               </View>
             ) : null}
             <View style={s.totalFinal}>
-              <Text style={[s.etiqueta, { fontSize: 9, color: NEGRO, fontWeight: 700 }]}>
-                {conIva ? "Total IVA incluido" : "Total"}
-              </Text>
+              {/* "IVA incluido" en una segunda línea: en una sola se pisaba con importes grandes. */}
+              <View>
+                <Text style={[s.etiqueta, { fontSize: 9, color: NEGRO, fontWeight: 700 }]}>Total</Text>
+                {conIva ? <Text style={[s.etiqueta, { fontSize: 7, marginTop: 1 }]}>IVA incluido</Text> : null}
+              </View>
               <Text style={s.totalFinalValor}>{formatPesos(doc.totales.total)}</Text>
             </View>
           </View>

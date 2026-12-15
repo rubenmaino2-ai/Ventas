@@ -20,14 +20,15 @@ export type CotizacionPayload = {
   id_cotizacion?: string | null;
   /** Cotización nueva creada desde el Asistente (AST-): se vinculan las dos. */
   id_asistencia?: string | null;
-  id_cliente: string;
+  /** Uno de los dos: cliente del Dragon o prospecto. */
+  id_cliente: string | null;
+  id_prospecto: string | null;
   atencion: string;
   contacto_email: string;
   contacto_telefono: string;
   fecha: string;
   validez_dias: number;
   plazo_entrega_dias: number;
-  fecha_entrega: string;
   forma_pago: string;
   texto_precios: string;
   observaciones: string;
@@ -198,24 +199,73 @@ export async function cambiarEstado(
 
 /**
  * "Generar pedido para Dragon": pasa a Pedido generado y devuelve el archivo
- * COT-xxxx.csv. El armado vive solo en src/lib/dragon/pedido.ts.
+ * COT-xxxx.csv. La fecha de entrega ("AAAA-MM-DD") se confirma en pantalla
+ * (hoy + plazo, editable) y va en la columna 5. El armado vive solo en
+ * src/lib/dragon/pedido.ts.
  */
-export async function generarPedidoDragon(id: string): Promise<Resultado<{ nombre: string; contenido: string }>> {
+export async function generarPedidoDragon(
+  id: string,
+  fechaEntrega: string
+): Promise<Resultado<{ nombre: string; contenido: string }>> {
   const supabase = await createClient();
-  // Primero se valida que el pedido se pueda armar (ej. renglones sin código).
+  // Primero se valida que el pedido se pueda armar (cliente, renglones sin código, fecha).
   const previo = await leerDocumento(supabase, id);
   if (!previo.doc) return { ok: false, error: previo.error ?? "La cotización no existe." };
   try {
-    armarPedidoDragon(previo.doc);
+    armarPedidoDragon(previo.doc, fechaEntrega);
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
 
-  const { data, error } = await supabase.schema("ventas").rpc("marcar_pedido_generado", { p_id: id });
+  const { data, error } = await supabase
+    .schema("ventas")
+    .rpc("marcar_pedido_generado", { p_id: id, p_fecha_entrega: fechaEntrega });
   refrescar(id);
   if (error) return { ok: false, error: mensajeError(error) };
   const doc = normalizarDocumento(data as DocumentoCotizacion);
-  return { ok: true, datos: { nombre: `${doc.codigo}.csv`, contenido: pedidoDragonCsv(armarPedidoDragon(doc)) } };
+  return {
+    ok: true,
+    datos: { nombre: `${doc.codigo}.csv`, contenido: pedidoDragonCsv(armarPedidoDragon(doc, fechaEntrega)) },
+  };
+}
+
+// ---------------------------------------------------------------------
+// Prospectos (personas que todavía no son clientes del Dragon)
+// ---------------------------------------------------------------------
+
+export type ProspectoPayload = {
+  id_prospecto?: string | null;
+  nombre: string;
+  contacto: string;
+  telefono: string;
+  email: string;
+  cuit: string;
+  condicion_iva: string;
+  observaciones: string;
+};
+
+/** Alta o edición de un prospecto (ventas.prospectos). */
+export async function guardarProspecto(p: ProspectoPayload): Promise<Resultado<{ id: string }>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.schema("ventas").rpc("guardar_prospecto", { p });
+  if (error) return { ok: false, error: mensajeError(error) };
+  revalidatePath("/prospectos");
+  return { ok: true, datos: { id: data as string } };
+}
+
+/**
+ * Cotización a un prospecto que ya se dio de alta en el Dragon: pasa (con
+ * las otras del mismo prospecto) al cliente importado y se habilita el pedido.
+ */
+export async function vincularProspecto(id: string, idCliente: string): Promise<Resultado> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .schema("ventas")
+    .rpc("vincular_prospecto_cliente", { p_id: id, p_id_cliente: idCliente });
+  refrescar(id);
+  revalidatePath("/prospectos");
+  if (error) return { ok: false, error: mensajeError(error) };
+  return { ok: true, mensaje: `Vinculada con el cliente ${data as string}. Ya se puede generar el pedido.` };
 }
 
 export async function marcarPrueba(id: string, valor: boolean): Promise<Resultado> {

@@ -55,7 +55,10 @@ archivo nuevo; no se edita una migración aplicada. El esquema `ventas` tiene
 que estar en *Exposed schemas* de la Data API de Supabase.
 
 - `ventas.configuracion` — una fila por empresa (valores por defecto + datos del PDF).
-- `ventas.cotizaciones` — cabecera. `numero` correlativo por empresa (lock
+- `ventas.cotizaciones` — cabecera. Es de un cliente del Dragon (`id_cliente`)
+  o de un prospecto (`id_prospecto`; check: al menos uno). **Sin fecha de
+  entrega**: solo `plazo_entrega_dias`; `fecha_entrega` queda nullable con lo
+  de las viejas y `fecha_entrega_pedido` = la que se mandó al Dragon. `numero` correlativo por empresa (lock
   en `guardar_cotizacion`), `codigo` = `COT-0001` (generado). Copia código
   y razón social del cliente (`public.clientes.codigo_gestion` = código del
   Dragon). `valida_hasta` = fecha + validez (generado). `congelado` (jsonb) =
@@ -88,6 +91,48 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   `tomar_avisos()` (solo service_role). Migración `20261209000010`:
   `importar_precios_dragon` (solo service_role), `_condicion_desde_dragon`.
   Asistente (migración `20261215000010`): ver "Asistente de resortes".
+
+## Prospectos (migración `20261217000010`)
+
+- `ventas.prospectos`: alguien que todavía no es cliente del Dragon (nombre
+  obligatorio; contacto, teléfono, mail, CUIT, situación fiscal =
+  `condicion_iva`, por defecto Consumidor Final, observaciones). **Nunca se
+  escribe `public.clientes`**: los clientes vienen solo del Dragon.
+- Cotización nueva: "Cliente del Dragon" o "Prospecto" (`prospecto-form.tsx`,
+  `guardar_prospecto`, `buscar_prospectos`). La situación fiscal del
+  prospecto define el IVA igual que la del cliente (y la cotización la
+  actualiza, como `clientes_condicion_iva`). Un CUIT que ya es de un cliente
+  del Dragon no se carga como prospecto.
+- Funciona igual en todo (PDF, mail, WhatsApp, estados). PDF: bloque CLIENTE
+  con nombre, CUIT y teléfono del prospecto, sin N° de cliente
+  (`documento().prospecto`).
+- Aprobada: el pedido queda bloqueado ("Dar de alta el cliente en el Dragon
+  y vincularlo"; `marcar_pedido_generado`, `armarPedidoDragon` y
+  `solicitar_alta_codigo` lo exigen). "Vincular con cliente del Dragon"
+  (`sugerir_clientes_prospecto`: mismo CUIT, después nombre parecido ≥ 0,4;
+  `vincular_prospecto_cliente`): las cotizaciones del prospecto sin cliente
+  pasan a ese cliente y el prospecto queda "convertido en cliente XXXX".
+  La copia congelada no cambia; `documento()` pone encima el cliente vivo.
+- Pantalla `/prospectos` (`prospectos_lista`): cada prospecto con sus
+  cotizaciones y estado, "Cotizar" (`/cotizaciones/nueva?prospecto=ID`) y
+  Editar.
+- `configuracion.clientes_no_cotizables` (por defecto `{9}` = NV Resortes):
+  no se cotiza a su nombre; el formulario sugiere un prospecto.
+
+## Fecha de entrega y terminales
+
+- La cotización (pantalla y PDF) muestra solo el plazo en días. Al tocar
+  "Generar pedido para Dragon" se confirma la fecha de entrega (hoy + plazo,
+  editable, no antes de hoy) y va en la columna 5 del CSV
+  (`generarPedidoDragon(id, fecha)` → `marcar_pedido_generado(id, fecha)`).
+- Terminales: código + descripción en todos lados ("5R – ROT. FIJA …"),
+  helpers `terminalTexto` / `terminalesTexto` de `@/lib/cotizaciones`. La
+  descripción sale de `produccion.terminales` sin "SUBC. RESORTE SUP./INF."
+  (`ventas._terminal_desc`, `ventas.terminales()`); `documento()` trae
+  `terminal_carter_desc` / `terminal_vastago_desc` por renglón.
+- A desarrollar: con observaciones técnicas, las medidas no son
+  obligatorias. Sin observaciones, medidas ni código base → "falta
+  información" (formulario y `guardar_cotizacion`).
 
 ## IVA según la condición del cliente
 
@@ -348,4 +393,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261209000013 · Link corto al PDF de WhatsApp (aplicada 09/12/2026)
 - [x] 20261215000010 · Asistente de resortes: asistencias, catálogo, links AST, topes (aplicada 15/12/2026)
 - [x] 20261216000010 · Catálogo de resortes rápido + `catalogo_resortes_json()` (aplicada 16/12/2026)
+- [x] 20261217000010 · Prospectos, fecha de entrega en el pedido, terminales con descripción, a desarrollar con solo observaciones (aplicada 15/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

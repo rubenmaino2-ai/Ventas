@@ -47,6 +47,9 @@ export type RenglonDocumento = {
   fuerza_n?: number | null;
   terminal_carter?: string | null;
   terminal_vastago?: string | null;
+  /** Descripción de cada terminal (produccion.terminales, sin "SUBC. RESORTE SUP./INF."). */
+  terminal_carter_desc?: string | null;
+  terminal_vastago_desc?: string | null;
   codigo_base?: string | null;
   cambios?: string[];
   observaciones_tecnicas?: string | null;
@@ -115,21 +118,47 @@ export function codigoMostrado(r: Pick<RenglonDocumento, "codigo_nv" | "a_desarr
   return r.codigo_base ? `Desarrollo s/ ${r.codigo_base}` : "A DESARROLLAR";
 }
 
-/** Características en una línea: "Carrera 200 mm · Largo 500 mm · 600 N · Terminales 5R / 5R". */
+/** Saca el prefijo "SUBC. RESORTE SUP./INF." de la descripción de un terminal (por si viene así). */
+export function limpiarDescTerminal(d: string | null | undefined) {
+  const t = (d ?? "").replace(/^\s*SUB?C?\.?\s*RES(ORTE)?\.?\s*(SUP|INF)\.?\s*/i, "").trim();
+  return t || null;
+}
+
+/** Código de terminal con su descripción al lado: "5R – ROT. FIJA 20xM8x1,25x13 R 5/16". */
+export function terminalTexto(codigo: string | null | undefined, descripcion?: string | null) {
+  if (!codigo) return "—";
+  const d = limpiarDescTerminal(descripcion);
+  return d ? `${codigo} – ${d}` : codigo;
+}
+
+type ConTerminales = {
+  terminal_carter?: string | null;
+  terminal_vastago?: string | null;
+  terminal_carter_desc?: string | null;
+  terminal_vastago_desc?: string | null;
+};
+
+/** "Cárter 5R – Rótula… · Vástago 4R – Rótula plástica" (vacío si no hay terminales). */
+export function terminalesTexto(r: ConTerminales) {
+  if (!r.terminal_carter && !r.terminal_vastago) return "";
+  return `Cárter ${terminalTexto(r.terminal_carter, r.terminal_carter_desc)} · Vástago ${terminalTexto(
+    r.terminal_vastago,
+    r.terminal_vastago_desc
+  )}`;
+}
+
+/** Características en una línea: "Carrera 200 mm · Largo 500 mm · 600 N · Cárter 5R – … · Vástago 5R – …". */
 export function caracteristicasTexto(r: {
   carrera?: number | null;
   largo?: number | null;
   fuerza_n?: number | null;
-  terminal_carter?: string | null;
-  terminal_vastago?: string | null;
-}, formatNumero: (n: number) => string) {
+} & ConTerminales, formatNumero: (n: number) => string) {
   const partes: string[] = [];
   if (r.carrera) partes.push(`Carrera ${formatNumero(r.carrera)} mm`);
   if (r.largo) partes.push(`Largo ${formatNumero(r.largo)} mm`);
   if (r.fuerza_n) partes.push(`${formatNumero(r.fuerza_n)} N`);
-  if (r.terminal_carter || r.terminal_vastago) {
-    partes.push(`Terminales ${r.terminal_carter ?? "—"} / ${r.terminal_vastago ?? "—"}`);
-  }
+  const t = terminalesTexto(r);
+  if (t) partes.push(t);
   return partes.join(" · ");
 }
 
@@ -139,9 +168,7 @@ export function descripcionDesarrollo(r: {
   carrera?: number | null;
   largo?: number | null;
   fuerza_n?: number | null;
-  terminal_carter?: string | null;
-  terminal_vastago?: string | null;
-}, formatNumero: (n: number) => string) {
+} & ConTerminales, formatNumero: (n: number) => string) {
   const cab = `Resorte a gas a desarrollar${r.codigo_base ? ` (base ${r.codigo_base})` : ""}`;
   const car = caracteristicasTexto(r, formatNumero);
   return car ? `${cab} · ${car}` : cab;
@@ -159,7 +186,10 @@ export type DocumentoCotizacion = {
   validez_dias: number;
   valida_hasta: string;
   plazo_entrega_dias: number;
-  fecha_entrega: string;
+  /** Solo las cotizaciones viejas (antes la cotización llevaba fecha de entrega). */
+  fecha_entrega?: string | null;
+  /** Fecha de entrega que se mandó al Dragon en el último pedido generado. */
+  fecha_entrega_pedido?: string | null;
   forma_pago: string;
   texto_precios: string;
   observaciones: string | null;
@@ -168,7 +198,20 @@ export type DocumentoCotizacion = {
   /** Las cotizaciones viejas no lo traen: Responsable Inscripto. */
   condicion_iva: CondicionIva;
   precios_con_iva: boolean;
-  cliente: { id: string; codigo: string; razon_social: string };
+  /** Sin código: cotización a un prospecto todavía no vinculado con el Dragon. */
+  cliente: { id: string | null; codigo: string | null; razon_social: string };
+  /** Datos del prospecto (cotización a alguien que todavía no es cliente del Dragon). */
+  prospecto?: {
+    id: string;
+    nombre: string;
+    contacto: string | null;
+    telefono: string | null;
+    email: string | null;
+    cuit: string | null;
+  } | null;
+  id_prospecto?: string | null;
+  /** true = todavía no hay cliente del Dragon: no se genera el pedido. */
+  falta_cliente?: boolean;
   atencion: string | null;
   contacto_email: string | null;
   contacto_telefono: string | null;
