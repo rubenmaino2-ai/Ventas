@@ -105,6 +105,12 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
   const c = cab as Cabecera;
   const historial = (hist ?? []) as EntradaHistorial[];
 
+  // Asistencia (AST-) desde la que se creó, si la hay.
+  const idAsistencia = (c as { id_asistencia?: string | null }).id_asistencia ?? null;
+  const { data: ast } = idAsistencia
+    ? await supabase.schema("ventas").from("asistencias").select("codigo").eq("id_asistencia", idAsistencia).maybeSingle()
+    : { data: null };
+
   const encabezado = (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
@@ -118,7 +124,17 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
             <span className="rounded bg-hud-warn/15 px-2 py-0.5 text-xs font-bold text-hud-warn">PRUEBA</span>
           )}
         </h1>
-        <p className="text-sm text-muted-foreground">Preparó {c.preparo_nombre}</p>
+        <p className="text-sm text-muted-foreground">
+          Preparó {c.preparo_nombre}
+          {idAsistencia && ast && (
+            <>
+              {" · Desde el Asistente: "}
+              <Link href={`/asistente/${idAsistencia}`} className="font-mono text-hud-cyan hover:underline">
+                {(ast as { codigo: string }).codigo}
+              </Link>
+            </>
+          )}
+        </p>
       </div>
     </div>
   );

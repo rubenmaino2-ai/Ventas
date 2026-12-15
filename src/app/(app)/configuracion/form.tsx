@@ -149,6 +149,24 @@ export function ConfiguracionForm({ config, puedeEditar }: { config: Configuraci
             <Campo nombre="empresa_web" etiqueta="Web" valor={config.empresa_web} />
           </div>
         </section>
+
+        <section className={grupo}>
+          <p className={titulo}>Asistente de resortes</p>
+          <p className="text-sm text-muted-foreground">
+            Carga máxima de un resorte según el diámetro del vástago: el Asistente no sugiere resortes que pasen estos topes.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Campo nombre="tope_vastago_8" etiqueta="Tope vástago Ø8 (N)" valor={formatNumero(config.tope_vastago_8 ?? 650)} />
+            <Campo nombre="tope_vastago_10" etiqueta="Tope Ø10 y Ø11 (N)" valor={formatNumero(config.tope_vastago_10 ?? 1000)} />
+            <Campo nombre="tope_vastago_12" etiqueta="Tope Ø12,45 y Ø16 (N)" valor={formatNumero(config.tope_vastago_12 ?? 2000)} />
+            <Campo
+              nombre="espacio_muerto_mm"
+              etiqueta="Espacio muerto del tubo (mm)"
+              valor={formatNumero(config.espacio_muerto_mm ?? 30)}
+              ayuda="Para calcular la progresión de cada código."
+            />
+          </div>
+        </section>
       </fieldset>
 
       {puedeEditar && (

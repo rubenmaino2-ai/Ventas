@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { origenApp } from "@/lib/origen";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/sesion";
 import { generarPdfCotizacion, nombreArchivoPdf } from "@/lib/pdf/cotizacion-pdf";
@@ -18,6 +18,8 @@ export type Resultado<T = undefined> = { ok: true; datos?: T; mensaje?: string }
 /** Lo que manda el formulario. Los números ya vienen leídos. */
 export type CotizacionPayload = {
   id_cotizacion?: string | null;
+  /** Cotización nueva creada desde el Asistente (AST-): se vinculan las dos. */
+  id_asistencia?: string | null;
   id_cliente: string;
   atencion: string;
   contacto_email: string;
@@ -54,14 +56,6 @@ export type CotizacionPayload = {
 const ESTADOS_ENVIABLES = ["borrador", "enviada", "vencida", "aprobada", "esperando_alta"];
 const BUCKET_PDF = "cotizaciones-pdf";
 
-/** https://ventas.resortesnv.com.ar (o el dominio desde donde se usa la app). */
-async function origenApp(): Promise<string> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "ventas.resortesnv.com.ar";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
-}
-
 function refrescar(id?: string) {
   revalidatePath("/cotizaciones");
   if (id) revalidatePath(`/cotizaciones/${id}`);
@@ -69,8 +63,20 @@ function refrescar(id?: string) {
 
 export async function guardarCotizacion(payload: CotizacionPayload): Promise<Resultado<{ id: string }>> {
   const supabase = await createClient();
-  const { data, error } = await supabase.schema("ventas").rpc("guardar_cotizacion", { p: payload });
+  const { id_asistencia, ...p } = payload;
+  const { data, error } = await supabase.schema("ventas").rpc("guardar_cotizacion", { p });
   if (error) return { ok: false, error: mensajeError(error) };
+  if (id_asistencia && !payload.id_cotizacion) {
+    const { error: errVinculo } = await supabase
+      .schema("ventas")
+      .rpc("vincular_asistencia_cotizacion", { p_id_asistencia: id_asistencia, p_id_cotizacion: data as string });
+    revalidatePath("/asistente");
+    revalidatePath(`/asistente/${id_asistencia}`);
+    if (errVinculo) {
+      refrescar(data as string);
+      return { ok: true, datos: { id: data as string }, mensaje: `Cotización creada, pero no se pudo vincular con la asistencia: ${mensajeError(errVinculo)}` };
+    }
+  }
   refrescar(data as string);
   return { ok: true, datos: { id: data as string } };
 }

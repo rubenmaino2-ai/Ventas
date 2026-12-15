@@ -24,16 +24,16 @@ import { formatFechaISO, formatNumero, formatPesos, formatPorcentaje } from "@/l
  * incluye en el deploy).
  */
 
-const VERDE = "#92C842";
-const NEGRO = "#111111";
-const GRIS = "#6b6b6b";
-const GRIS_LINEA = "#c8c8c8";
+export const VERDE = "#92C842";
+export const NEGRO = "#111111";
+export const GRIS = "#6b6b6b";
+export const GRIS_LINEA = "#c8c8c8";
 
 const RAIZ = process.cwd();
 const fuente = (archivo: string) => path.join(RAIZ, "assets", "fonts", archivo);
 
 let fuentesRegistradas = false;
-function registrarFuentes() {
+export function registrarFuentes() {
   if (fuentesRegistradas) return;
   Font.register({
     family: "Inter",
@@ -59,7 +59,7 @@ function registrarFuentes() {
   fuentesRegistradas = true;
 }
 
-function leerLogo(archivo: string) {
+export function leerLogo(archivo: string) {
   return { data: fs.readFileSync(path.join(RAIZ, "public", archivo)), format: "png" as const };
 }
 

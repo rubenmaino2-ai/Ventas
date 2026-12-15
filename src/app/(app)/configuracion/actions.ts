@@ -28,6 +28,10 @@ export async function guardarConfiguracion(_prev: unknown, formData: FormData) {
   p.validez_dias = leerNumero(String(formData.get("validez_dias") ?? ""));
   p.plazo_entrega_dias = leerNumero(String(formData.get("plazo_entrega_dias") ?? ""));
   p.iva_pct = leerNumero(String(formData.get("iva_pct") ?? ""));
+  // Asistente de resortes.
+  for (const c of ["tope_vastago_8", "tope_vastago_10", "tope_vastago_12", "espacio_muerto_mm"]) {
+    p[c] = leerNumero(String(formData.get(c) ?? ""));
+  }
   p.dragon_precio_con_iva_ri = formData.get("dragon_precio_con_iva_ri") === "con";
   p.dragon_precio_con_iva_otros = formData.get("dragon_precio_con_iva_otros") === "con";
   const listas = String(formData.get("listas_precio_con_iva") ?? "")

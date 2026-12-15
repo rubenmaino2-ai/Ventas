@@ -74,3 +74,13 @@ export function claveDiaActual(): string {
     day: "2-digit",
   }).format(new Date());
 }
+
+/** Día (AAAA-MM-DD) en Argentina de un instante (timestamptz). */
+export function claveDiaAR(fecha: string | Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: ZONA_HORARIA,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(typeof fecha === "string" ? new Date(fecha) : fecha);
+}

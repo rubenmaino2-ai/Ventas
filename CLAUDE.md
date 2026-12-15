@@ -87,6 +87,7 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   `ficha_cliente`, `tasa_aprobacion`, `clientes_comerciales` y
   `tomar_avisos()` (solo service_role). Migración `20261209000010`:
   `importar_precios_dragon` (solo service_role), `_condicion_desde_dragon`.
+  Asistente (migración `20261215000010`): ver "Asistente de resortes".
 
 ## IVA según la condición del cliente
 
@@ -243,6 +244,57 @@ Además: **Anulada** (migración `20261209000012`).
 - Cierre del PDF y del mail: "Quedamos a la espera de su confirmación.
   ¡Muchas gracias!".
 
+## Asistente de resortes (AST-0001…)
+
+Con los datos de una tapa dice qué resorte a gas va, dónde se coloca y arma
+el instructivo PDF para el cliente. Pantallas en `src/app/(app)/asistente/`
+(lista, `nuevo` = calculadora con pestañas Calcular / Preguntas al cliente /
+Instructivo, `?editar=ID` si no se envió, `?duplicar=ID`, detalle `[id]`).
+
+- **Motor** (`src/lib/resortes/`, copia exacta de motor.js del prototipo, sin
+  cambiar fórmulas): `motor.ts` (cálculo), `dibujo.ts` (dibujos como lista de
+  formas: los pinta `components/resortes/dibujo-svg.tsx` en pantalla y
+  `lib/pdf/hoja-cliente.tsx` en el PDF), `textos.ts` (instructivo, mensajes de
+  WhatsApp), `preguntas.ts` (hoja de medidas + lector de respuestas),
+  `calculo.ts` (lo que hacía la pantalla: leer el formulario, opciones,
+  avisos, medidas, resumen). Reglas: fuerza del catálogo comprimido 10 mm,
+  largo entre centros, abierta = estirado, < −20 °C no sugiere nada.
+- **Prueba automática**: `RESORTES_REF=/carpeta/con/catalogo.json+casos.json
+  npm run test:motor`. **catalogo.json y casos.json NO se suben** (el repo es
+  público): se guardan aparte.
+- **Configuración**: `tope_vastago_8/10/12` (650 / 1000 / 2000 N: no se
+  sugiere lo que pasa el tope) y `espacio_muerto_mm` (30, para la K).
+- **Catálogo**: `ventas.catalogo_resortes()` arma desde `produccion` lo mismo
+  que catalogo.json (RG/GG, K calculada o 1,48). PostgREST da de a 1000 filas:
+  `leerCatalogo()` (`src/lib/asistencias.ts`) pide por partes y ordena como JS.
+- Tablas: `ventas.asistencias` (numeración propia `numeracion.ultimo_asistencia`,
+  no se reutiliza; historial; `entrada` = formulario tal cual, `datos` = lo
+  que recibió el motor, `opcion` = elegida, `resultado` = lista, medidas,
+  avisos y resumen; baja lógica) y `ventas.asistencia_envios` (canal, destino,
+  quién, cuándo). Funciones: `guardar_asistencia` (edición solo si no se
+  envió), `cliente_asistencia`, `marcar_prueba_asistencia`, `baja_asistencia`,
+  `registrar_envio_asistencia`, `asistencia_para_cotizacion`,
+  `vincular_asistencia_cotizacion`, `crear_link_pdf_asistencia`.
+- **PDF** (`lib/pdf/instructivo-pdf.tsx`, `/asistente/[id]/pdf`): siempre de
+  lo guardado. `AST-0001-Instructivo-NV-Resortes.pdf`. Hoja de medidas
+  (`lib/pdf/medidas-pdf.tsx`): link público fijo que no vence
+  `/c/medidas` (`?descargar=1`).
+- **Envíos** iguales a la cotización (`asistente/actions.ts`): mail con
+  Resend (`plantillaInstructivo`, replyTo de Configuración); WhatsApp en
+  celular con el PDF (`src/lib/compartir.ts`, compartido con cotizaciones) y
+  en la PC con link corto `/c/AST-0001-xxxxxxxxxx` (mismo bucket
+  `cotizaciones-pdf`, ruta `asistencias/{id}/…`, vence a los 30 días).
+- **Tarjeta de vista previa** (`src/lib/vista-previa.ts`): si el
+  user-agent es el lector de WhatsApp (o Facebook/Telegram), `/c/…`
+  devuelve una página mínima con `public/og-nv.png`, título y descripción
+  (sin cliente ni total). Las personas reciben el PDF.
+- **Crear cotización**: `/cotizaciones/nueva?asistencia=ID` arma un Borrador
+  con el cliente (pasa por `elegirCliente`: IVA, descuento y precio de lista
+  como siempre) y un renglón: el código, o "A desarrollar" con "Basado en",
+  medidas, terminales y en observaciones técnicas AST + Ø vástago. Al
+  guardar, `vincular_asistencia_cotizacion` (`cotizaciones.id_asistencia` ↔
+  `asistencias.id_cotizacion`).
+
 ## Pedido para el Dragon
 
 **Un solo lugar: `src/lib/dragon/pedido.ts`.** `armarPedidoDragon(doc)` (qué
@@ -283,4 +335,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] Seguimiento comercial (avisos, ficha del cliente, tasa de aprobación)
 - [x] 20261209000012 · Eliminar / Anular, numeración sin reutilizar, WhatsApp con PDF (aplicada 09/12/2026)
 - [x] 20261209000013 · Link corto al PDF de WhatsApp (aplicada 09/12/2026)
+- [x] 20261215000010 · Asistente de resortes: asistencias, catálogo, links AST, topes (aplicada 15/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

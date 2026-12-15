@@ -37,3 +37,8 @@ export function linkWhatsapp(doc: DocumentoCotizacion, link?: string | null): st
   const tel = telefonoWhatsapp(doc.contacto_telefono);
   return `https://wa.me/${tel ?? ""}?text=${encodeURIComponent(textoWhatsapp(doc, link))}`;
 }
+
+/** wa.me con un texto cualquiera (al teléfono, si hay uno válido). */
+export function linkWhatsappTexto(telefono: string | null | undefined, texto: string): string {
+  return `https://wa.me/${telefonoWhatsapp(telefono) ?? ""}?text=${encodeURIComponent(texto)}`;
+}

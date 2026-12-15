@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:motor": "node --experimental-strip-types --no-warnings --test scripts/probar-motor.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.2",

@@ -164,12 +164,18 @@ export function CotizacionForm({
   id,
   codigo,
   esPrueba = false,
+  clienteInicial,
+  idAsistencia,
 }: {
   inicial: EstadoForm;
   textos: TextosPrecios;
   id?: string;
   codigo?: string;
   esPrueba?: boolean;
+  /** Cotización nueva desde el Asistente: el cliente se elige al abrir (condición de IVA, descuento y precio de lista como siempre). */
+  clienteInicial?: ClienteElegido | null;
+  /** Asistencia (AST-) desde la que se crea: se vinculan las dos al guardar. */
+  idAsistencia?: string | null;
 }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -410,6 +416,20 @@ export function CotizacionForm({
     }
   }
 
+  // Desde el Asistente: el cliente entra por el mismo camino que al elegirlo.
+  const clienteAplicado = useRef(false);
+  useEffect(() => {
+    if (!clienteInicial || clienteAplicado.current) return;
+    clienteAplicado.current = true;
+    void elegirCliente({
+      id_cliente: clienteInicial.id,
+      codigo: clienteInicial.codigo,
+      razon_social: clienteInicial.razon_social,
+      ciudad: null,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function agregarProducto(p: Producto) {
     if (p.en_desarrollo) {
       toast.error(`${p.codigo_nv}: ${p.en_desarrollo}. Todavía no se puede cotizar como código: agregalo "a desarrollar".`);
@@ -544,6 +564,7 @@ export function CotizacionForm({
     }
     const payload: CotizacionPayload = {
       id_cotizacion: id ?? null,
+      id_asistencia: id ? null : (idAsistencia ?? null),
       id_cliente: f.cliente.id,
       condicion_iva: f.condicion_iva,
       atencion: f.atencion,
@@ -595,7 +616,8 @@ export function CotizacionForm({
     setAviso(null);
     if (!id) {
       setGuardado(huella(f));
-      toast.success("Cotización creada.");
+      if (r.mensaje) toast.warning(r.mensaje);
+      else toast.success("Cotización creada.");
       router.replace(`/cotizaciones/${r.datos.id}`);
       return false; // la página cambia: lo que venía después no sigue
     }

@@ -36,6 +36,11 @@ export type Configuracion = {
   empresa_whatsapp: string;
   empresa_email: string;
   empresa_web: string;
+  /** Asistente de resortes: tope de fuerza por vástago (N) y espacio muerto del tubo (mm). */
+  tope_vastago_8: number;
+  tope_vastago_10: number;
+  tope_vastago_12: number;
+  espacio_muerto_mm: number;
   actualizado_en: string;
 };
 
