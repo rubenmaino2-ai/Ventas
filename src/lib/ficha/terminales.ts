@@ -21,7 +21,8 @@ export const TERMINALES: Record<string, Terminal> = {
   "14": { n: "Ojal grueso", c: 18, d: "Agujero Ø 8, espesor 12", t: "g", r: ["3/8"] },
   "25": { n: "Ojal grueso", c: 18, d: "Agujero Ø 10, espesor 12", t: "g", r: ["3/8"] },
   "16": { n: "Rótula inclinada", c: 20, d: "Sin perno", t: "i", r: ["RM8"] },
-  "41": { n: "Rótula inclinada", c: 20, d: "Perno M8x1,25 x 16, con tuerca", t: "i", p: 16, r: ["RM8"] },
+  // El prototipo le ponía perno; en Producción el 41 es la misma rótula que el 16, sin perno.
+  "41": { n: "Rótula inclinada", c: 20, d: "Sin perno", t: "i", r: ["RM8"] },
   ST: { n: "Sin terminal", c: 0, d: "Punta roscada", t: "s", r: ["RM8", "3/8"] },
 };
 

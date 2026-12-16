@@ -68,6 +68,7 @@ test("rótula inclinada (16 y 41), como el 18039", () => {
   const svg = fichaSVG(d);
   assert.match(svg, />Rótula plástica</);
   assert.match(svg, />Rótula inclinada</);
-  assert.match(svg, /rotate\(14\)/); // perno del 41
+  assert.doesNotMatch(svg, /rotate\(14\)/); // el 41 va sin perno, como el 16
+  assert.doesNotMatch(svg, /Perno M8x1,25 x 16, con tuerca/);
   assert.deepEqual(faltanDibujos({ tc: "16", tv: "41" }), []);
 });

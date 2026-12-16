@@ -367,7 +367,8 @@ Asistente.
   cambiar formas, textos ni fórmulas**): `dibujo.ts` (`fichaSVG()` → texto
   SVG; único cambio: el pie con teléfono y web de Configuración),
   `terminales.ts` (dibujos por código: 5R, 4R, 20, 01, 1R, 3R, 14, 25, 16,
-  41, ST; versión 2 del prototipo, con la rótula inclinada),
+  41, ST; versión 2 del prototipo, con la rótula inclinada. El 16 y el 41
+  van **sin perno**: el prototipo le ponía perno al 41 y Ruben lo corrigió),
   `calculo.ts` (`calcularDesarrollo()`: cárter, Ø cuerpo y Ø vástago de uno
   a desarrollar, errores que bloquean y avisos; topes de
   `configuracion.tope_vastago_8/10/12`), `validar.ts` (bloqueos de un código
