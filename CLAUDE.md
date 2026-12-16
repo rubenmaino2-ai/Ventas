@@ -366,7 +366,8 @@ Asistente.
 - **Dibujo** (`src/lib/ficha/`, ficha.js del prototipo pasado a TS **sin
   cambiar formas, textos ni fórmulas**): `dibujo.ts` (`fichaSVG()` → texto
   SVG; único cambio: el pie con teléfono y web de Configuración),
-  `terminales.ts` (dibujos por código: 5R, 4R, 20, 01, 1R, 3R, 14, 25, ST),
+  `terminales.ts` (dibujos por código: 5R, 4R, 20, 01, 1R, 3R, 14, 25, 16,
+  41, ST; versión 2 del prototipo, con la rótula inclinada),
   `calculo.ts` (`calcularDesarrollo()`: cárter, Ø cuerpo y Ø vástago de uno
   a desarrollar, errores que bloquean y avisos; topes de
   `configuracion.tope_vastago_8/10/12`), `validar.ts` (bloqueos de un código
@@ -381,7 +382,9 @@ Asistente.
   desarrollo): medidas, terminales, Ø cuerpo = número después de "Øe" del
   insumo `tubo`, Ø vástago = número después de "Ø" del insumo `vastago`
   (solo `formula_lineas.activo`). Bloquea (`motivoBloqueo`): falta medida /
-  fuerza / diámetro, terminal sin dibujo ("Falta el dibujo del terminal 36"),
+  fuerza / diámetro, cárter igual o más corto que la carrera ("El cárter
+  (235) no puede ser más corto que la carrera (300). Corregilo en
+  Producción", 10 códigos, ej. 17128), terminal sin dibujo ("Falta el dibujo del terminal 36"),
   o la suma cárter + carrera + terminales difiere más de 5 mm del largo
   ("Las medidas del catálogo no cierran…"). Entre 1 y 5 mm sale igual (sin
   acotar el centro de los terminales) y avisa solo en pantalla.
@@ -423,6 +426,10 @@ Asistente.
   `calcularDesarrollo` (no bloquean el guardado), vista previa de la ficha.
   Al pedir el alta del código, Ø vástago y cárter calculado van a
   Producción en las observaciones técnicas.
+- **Terminal nuevo** = entrada en `TERMINALES` (y su forma en `forma`,
+  `silu`, `VIS`, `bajaDe` si es una forma nueva). Al cambiar el dibujo,
+  comparar `fichaSVG` contra el prototipo en todo el catálogo: tiene que dar
+  el mismo texto.
 - Pendiente: regulables, dibujos de los terminales que faltan, fichas en la
   web pública.
 

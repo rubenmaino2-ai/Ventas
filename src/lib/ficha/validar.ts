@@ -3,6 +3,7 @@
  * (que no bloquea) cuando el largo difiere un poco de la suma de las piezas.
  *
  * - Falta alguna medida, la fuerza o un diámetro → bloquea.
+ * - El cárter es igual o más corto que la carrera → bloquea.
  * - Un terminal sin dibujo (no está en TERMINALES) → bloquea.
  * - Las medidas no cierran por más de 5 mm → bloquea.
  * - Más de 1 mm y hasta 5 mm → sale igual (fichaSVG no acota el centro de los
@@ -46,6 +47,8 @@ export function motivoBloqueo(m: MedidasFicha): string | null {
   if (!m.tc) falta.push("el terminal cárter");
   if (!m.tv) falta.push("el terminal vástago");
   if (falta.length) return `Falta ${falta.join(", ").replace(/, ([^,]*)$/, " y $1")}. Completalo en Producción.`;
+  if (m.carter! <= m.carrera!)
+    return `El cárter (${es(m.carter)}) no puede ser más corto que la carrera (${es(m.carrera)}). Corregilo en Producción.`;
   const sin = faltanDibujos(m);
   if (sin.length) return `Falta el dibujo del terminal ${sin.join(" y ")}.`;
   const suma = m.carrera! + m.carter! + TERMINALES[m.tc!].c + TERMINALES[m.tv!].c;

@@ -8,7 +8,7 @@
  * Un terminal que no está acá no tiene dibujo: su ficha no se puede armar.
  */
 
-export type FormaTerminal = "s" | "f" | "p" | "q" | "o" | "k" | "g";
+export type FormaTerminal = "s" | "f" | "p" | "q" | "o" | "k" | "g" | "i";
 export type Terminal = { n: string; c: number; d: string; t: FormaTerminal; p?: number; r: string[] };
 
 export const TERMINALES: Record<string, Terminal> = {
@@ -20,6 +20,8 @@ export const TERMINALES: Record<string, Terminal> = {
   "3R": { n: "Ojal corto", c: 20, d: "Agujero Ø 8, espesor 5", t: "k", r: ["RM8"] },
   "14": { n: "Ojal grueso", c: 18, d: "Agujero Ø 8, espesor 12", t: "g", r: ["3/8"] },
   "25": { n: "Ojal grueso", c: 18, d: "Agujero Ø 10, espesor 12", t: "g", r: ["3/8"] },
+  "16": { n: "Rótula inclinada", c: 20, d: "Sin perno", t: "i", r: ["RM8"] },
+  "41": { n: "Rótula inclinada", c: 20, d: "Perno M8x1,25 x 16, con tuerca", t: "i", p: 16, r: ["RM8"] },
   ST: { n: "Sin terminal", c: 0, d: "Punta roscada", t: "s", r: ["RM8", "3/8"] },
 };
 
@@ -27,6 +29,7 @@ export const tieneDibujo = (k: string | null | undefined): k is string => !!k &&
 
 /** Escala y desplazamiento de cada forma dentro de la lupa. */
 export const VIS: Record<string, [number, number, number]> = {
+  i: [4, 4, -1],
   s: [5, -6, 0],
   f: [3.4, 5.5, 8.5],
   p: [4.3, 3.5, -2],
@@ -69,6 +72,9 @@ export const forma: Record<string, string> = {
     pz("M-11.8-5.5H-5L-2-6.7H17Q18-6.7 18-5.7V5.7Q18 6.7 17 6.7H-2L-11 6.3Q-13 6.2-13 5V-4.3Q-13-5.5-11.8-5.5Z", "pl", "#111") +
     `<path d="M-13 .6H18" stroke="#6a7067" stroke-width=".3"/>` +
     bola(2.6),
+  i:
+    pz("M19.3 7.6C18.8 8.4 17.4 9.0 16.4 9.3C15.4 9.6 13.7 9.6 12.5 9.4C11.3 9.2 9.4 8.1 8.0 7.9C6.6 7.7 4.2 8.3 2.5 8.1C0.8 7.9 -1.9 7.3 -3.6 6.7C-5.3 6.1 -8.5 5.0 -9.7 4.2C-10.9 3.4 -11.8 2.2 -12.0 1.1C-12.2 0.0 -11.6 -1.9 -11.1 -3.3C-10.6 -4.7 -9.4 -7.8 -8.6 -8.9C-7.8 -10.0 -6.4 -10.8 -5.3 -11.1C-4.2 -11.4 -2.5 -11.0 -0.8 -10.7C0.9 -10.4 4.2 -9.2 6.7 -8.9C9.2 -8.6 14.6 -9.2 16.4 -8.9C18.2 -8.6 18.9 -7.9 19.4 -6.9C19.9 -5.9 19.9 -3.5 20.0 -2.0C20.1 -0.5 20.1 2.5 20.0 3.9C19.9 5.3 19.8 6.8 19.3 7.6Z", "pl", "#111") +
+    `<path d="M-4-1.6L3.6.4L6.5-8.9L-1.4-10.8Z" fill="url(#cl)" stroke="#000" stroke-width=".25"/><circle cx="-.6" cy="2.2" r="5" fill="none" stroke="#c3c9c0" stroke-width=".4" stroke-dasharray="1.3 .9"/>`,
   o: cil(11.4, 30) + pz("M-7.3-7.5H10.4L11.8-6.2V6.2L10.4 7.5H-7.3L-8.8 6V-6Z", "ne") + hueco,
   oc: cil(11.4, 30) + pz("M-8.3-2.5H11.8V2.5H-8.3L-8.8 2V-2Z", "ac") + oculto(2.5),
   k: cil(8.2, 20) + pz("M-6-6.7H7.8L9-5.9V5.9L7.8 6.7H-6L-7.7 5V-5Z", "ne") + hueco,
@@ -80,13 +86,14 @@ export const forma: Record<string, string> = {
 /** Terminal k dibujado en (x, y), escala s, d = 1 (cárter) o −1 (vástago, espejado). */
 export const ter = (k: string, x: number, y: number, s: number, d: number) => {
   const q = TERMINALES[k];
-  return `<g transform="translate(${x} ${y}) scale(${s * d} ${s})">${q.p ? perno(q.p, q.t == "q" ? 6.2 : 4) : ""}${forma[q.t]}</g>`;
+  return `<g transform="translate(${x} ${y}) scale(${s * d} ${s})">${!q.p ? "" : q.t == "i" ? `<g transform="rotate(14)">${perno(q.p, 6.6)}</g>` : perno(q.p, q.t == "q" ? 6.2 : 4)}${forma[q.t]}</g>`;
 };
 
 export const ag = "M4 0A4 4 0 1 0-4 0A4 4 0 1 0 4 0";
 
 /** Silueta (para la posición cerrado, punteada). */
 export const silu: Record<FormaTerminal, string> = {
+  i: "M19.3 7.6C18.8 8.4 17.4 9.0 16.4 9.3C15.4 9.6 13.7 9.6 12.5 9.4C11.3 9.2 9.4 8.1 8.0 7.9C6.6 7.7 4.2 8.3 2.5 8.1C0.8 7.9 -1.9 7.3 -3.6 6.7C-5.3 6.1 -8.5 5.0 -9.7 4.2C-10.9 3.4 -11.8 2.2 -12.0 1.1C-12.2 0.0 -11.6 -1.9 -11.1 -3.3C-10.6 -4.7 -9.4 -7.8 -8.6 -8.9C-7.8 -10.0 -6.4 -10.8 -5.3 -11.1C-4.2 -11.4 -2.5 -11.0 -0.8 -10.7C0.9 -10.4 4.2 -9.2 6.7 -8.9C9.2 -8.6 14.6 -9.2 16.4 -8.9C18.2 -8.6 18.9 -7.9 19.4 -6.9C19.9 -5.9 19.9 -3.5 20.0 -2.0C20.1 -0.5 20.1 2.5 20.0 3.9C19.9 5.3 19.8 6.8 19.3 7.6Z",
   s: "M-12-4H0V4H-12Z",
   o: "M-8.8-7.5H11.8V-6H30V6H11.8V7.5H-8.8Z" + ag,
   k: "M-7.7-6.7H9V-6H20V6H9V6.7H-7.7Z" + ag,
@@ -99,5 +106,5 @@ export const silu: Record<FormaTerminal, string> = {
 /** Cuánto baja el terminal por debajo del eje (para las líneas de referencia). */
 export const bajaDe = (k: string) => {
   const q = TERMINALES[k];
-  return q.p ? (q.t == "q" ? 16.5 : 14) + q.p : { s: 6, p: 11, q: 12, o: 9, k: 8, g: 10, f: 0 }[q.t];
+  return q.p ? (q.t == "q" ? 16.5 : 14) + q.p : { i: 11, s: 6, p: 11, q: 12, o: 9, k: 8, g: 10, f: 0 }[q.t];
 };

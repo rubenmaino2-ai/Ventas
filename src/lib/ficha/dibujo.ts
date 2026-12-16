@@ -42,11 +42,11 @@ function lupa(k: string, cx: number, d: number, yDesde: number, xDesde: number, 
     r = 96,
     o = forma[q.t + "c"],
     lc = q.c,
-    [s, mx, my] = q.t == "q" && q.p ? [3.1, 3, 9.5] : VIS[q.t];
+    [s, mx, my] = q.t == "q" && q.p ? [3.1, 3, 9.5] : q.t == "i" && q.p ? [2.9, 4, 9] : VIS[q.t];
   const x = cx - d * mx * s,
     y = cy - my * s,
     e = x + d * lc * s,
-    yc = y - (q.t == "p" ? 13 : 11) * s;
+    yc = y - ("pi".includes(q.t) ? 13.5 : 11) * s;
   const lejos = Math.abs(xDesde - cx) > r * 0.8,
     u = d * r * 0.75,
     yq = 318;

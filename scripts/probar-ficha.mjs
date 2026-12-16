@@ -55,4 +55,19 @@ test("cuándo no se puede enviar una ficha", () => {
   assert.equal(motivoBloqueo({ ...ok, carter: 249 }), null); // 4 mm: sale igual
   assert.match(motivoBloqueo({ ...ok, dCuerpo: null }), /Ø del cuerpo/);
   assert.deepEqual(faltanDibujos({ tc: "36", tv: "40" }), ["36", "40"]);
+  // 17128: el cárter es más corto que la carrera, aunque la suma cierra.
+  const c17128 = { largo: 575, carrera: 300, carter: 235, fuerza: 255, dCuerpo: 18.5, dVastago: 8, tc: "16", tv: "16" };
+  assert.equal(motivoBloqueo(c17128), "El cárter (235) no puede ser más corto que la carrera (300). Corregilo en Producción.");
+  assert.match(motivoBloqueo({ ...ok, carter: 200 }), /no puede ser más corto/); // igual también bloquea
+});
+
+test("rótula inclinada (16 y 41), como el 18039", () => {
+  const d = { codigo: "18039", largo: 443, carrera: 165, carter: 240, fuerza: 400, dCuerpo: 18.5, dVastago: 8, tc: "4R", tv: "41" };
+  assert.equal(motivoBloqueo(d), null);
+  assert.equal(diferenciaMedidas(d), 0);
+  const svg = fichaSVG(d);
+  assert.match(svg, />Rótula plástica</);
+  assert.match(svg, />Rótula inclinada</);
+  assert.match(svg, /rotate\(14\)/); // perno del 41
+  assert.deepEqual(faltanDibujos({ tc: "16", tv: "41" }), []);
 });
