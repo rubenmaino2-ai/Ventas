@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CircleAlert, FlaskConical, History, Info, Pencil, Save, Tag, Trash2, UserPlus, UserRound } from "lucide-react";
+import { CircleAlert, Eye, FlaskConical, History, Info, Pencil, Save, Tag, Trash2, UserPlus, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,12 +22,15 @@ import {
   terminalesTexto,
   type CondicionIva,
 } from "@/lib/cotizaciones";
+import { TOPES_FICHA_DEFECTO, type TopesFicha } from "@/lib/ficha/calculo";
+import { datosParaDibujo, type FilaCatalogo } from "@/lib/fichas";
 import { Buscador } from "./buscador";
 import { AccionesCotizacion } from "./acciones";
 import { guardarCotizacion, type CotizacionPayload } from "./actions";
 import {
   BotonRearmar,
   RenglonDesarrollo,
+  calculoDesarrollo,
   cambiosDesarrollo,
   faltaInfoDesarrollo,
   type DatosDesarrollo,
@@ -57,6 +60,8 @@ export type RenglonForm = {
   dev?: DatosDesarrollo | null;
   /** La descripción sigue a las características hasta que se edita a mano. */
   desc_auto?: boolean;
+  /** La ficha del renglón va al final del PDF de la cotización. */
+  adjuntar_ficha?: boolean;
 };
 
 export type EstadoForm = {
@@ -130,6 +135,7 @@ const desarrolloVacio = (): DatosDesarrollo => ({
   id_tc: null,
   id_tv: null,
   obs_tec: "",
+  dv: "",
 });
 
 /** Qué se compara para saber si hay cambios sin guardar. */
@@ -143,6 +149,7 @@ function huella(f: EstadoForm) {
       r.descripcion,
       r.cantidad,
       r.precio,
+      !!r.adjuntar_ficha,
       r.dev ? { ...r.dev, base: r.dev.base?.id_producto ?? null } : null,
     ]),
   });
@@ -176,6 +183,8 @@ export function CotizacionForm({
   idAsistencia,
   noCotizables = [],
   prospectoSugerido = null,
+  idFicha,
+  topes = TOPES_FICHA_DEFECTO,
 }: {
   inicial: EstadoForm;
   textos: TextosPrecios;
@@ -190,6 +199,10 @@ export function CotizacionForm({
   noCotizables?: string[];
   /** Desde el Asistente sin cliente del Dragon: datos de la consulta para el alta del prospecto. */
   prospectoSugerido?: Partial<Prospecto> | null;
+  /** Ficha (FIC-) desde la que se crea: se vinculan las dos al guardar. */
+  idFicha?: string | null;
+  /** Topes de fuerza por vástago (Configuración), para la ficha de los renglones a desarrollar. */
+  topes?: TopesFicha;
 }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -204,6 +217,8 @@ export function CotizacionForm({
   const [terminales, setTerminales] = useState<Terminal[]>([]);
   const [coinciden, setCoinciden] = useState<Record<string, string[]>>({});
   const [aviso, setAviso] = useState<AvisoConversion | null>(null);
+  // Datos de la ficha de cada código del catálogo (null = no tiene ficha).
+  const [fichasCat, setFichasCat] = useState<Record<string, FilaCatalogo | null>>({});
   // Cliente del Dragon o prospecto (alguien que todavía no es cliente).
   // Desde el Asistente sin cliente arranca con el alta del prospecto abierta
   // y cargada con los datos de la consulta.
@@ -329,6 +344,48 @@ export function CotizacionForm({
       vigente = false;
     };
   }, [supabase]);
+
+  // Datos de la ficha de los códigos del catálogo (para "Adjuntar ficha").
+  const idsCatalogo = useMemo(
+    () => [...new Set(f.renglones.filter((r) => !r.a_desarrollar && r.id_producto).map((r) => r.id_producto!))].sort().join("|"),
+    [f.renglones]
+  );
+  useEffect(() => {
+    const faltan = idsCatalogo.split("|").filter((x) => x && !(x in fichasCat));
+    if (!faltan.length) return;
+    let vigente = true;
+    supabase
+      .schema("ventas")
+      .rpc("datos_ficha", { p_ids: faltan })
+      .then(({ data }: { data: unknown[] | null }) => {
+        if (!vigente) return;
+        const filas = (data ?? []) as FilaCatalogo[];
+        setFichasCat((prev) => {
+          const nuevo = { ...prev };
+          for (const x of faltan) nuevo[x] = filas.find((y) => y.id_producto === x) ?? null;
+          return nuevo;
+        });
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [idsCatalogo, fichasCat, supabase]);
+
+  /** Por qué no se puede adjuntar la ficha de un renglón (null = se puede). */
+  function motivoFicha(r: RenglonForm): string | null {
+    if (r.a_desarrollar) {
+      if (!r.dev) return "Sin medidas.";
+      const { r: calc } = calculoDesarrollo(r.dev, terminales, topes);
+      return calc.errores.length ? calc.errores.join(" ") : null;
+    }
+    if (!r.id_producto) return "Sin código.";
+    if (!(r.id_producto in fichasCat)) return "Buscando los datos…";
+    const fila = fichasCat[r.id_producto];
+    if (!fila) return "Ese código no tiene ficha: solo resortes RG y GG que no estén en desarrollo.";
+    return datosParaDibujo(fila).motivo;
+  }
+  const adjuntables = f.renglones.filter((r) => !motivoFicha(r));
+  const todasAdjuntas = adjuntables.length > 0 && adjuntables.every((r) => r.adjuntar_ficha);
 
   // Último precio cotizado a este cliente y precio de su lista, por código.
   const codigos = useMemo(
@@ -633,6 +690,7 @@ export function CotizacionForm({
     const payload: CotizacionPayload = {
       id_cotizacion: id ?? null,
       id_asistencia: id ? null : (idAsistencia ?? null),
+      id_ficha: id ? null : (idFicha ?? null),
       id_cliente: f.cliente?.id ?? null,
       id_prospecto: f.cliente ? null : (f.prospecto?.id_prospecto ?? null),
       condicion_iva: f.condicion_iva,
@@ -665,6 +723,16 @@ export function CotizacionForm({
               id_terminal_carter: r.dev.id_tc,
               id_terminal_vastago: r.dev.id_tv,
               observaciones_tecnicas: r.dev.obs_tec,
+              ...(() => {
+                // Ø vástago y cárter calculado: van a Producción al pedir el alta.
+                const { entrada, r: calc } = calculoDesarrollo(r.dev, terminales, topes);
+                const ok = !calc.errores.length;
+                return {
+                  d_vastago: ok ? (calc.dVastago ?? null) : (entrada.dVastago ?? null),
+                  carter_calculado: ok ? (calc.carter ?? null) : null,
+                  adjuntar_ficha: ok && !!r.adjuntar_ficha,
+                };
+              })(),
             }
           : {
               id_renglon: r.id_renglon ?? null,
@@ -673,6 +741,7 @@ export function CotizacionForm({
               descripcion: r.descripcion,
               cantidad: leerNumero(r.cantidad),
               precio: leerNumero(r.precio),
+              adjuntar_ficha: !!r.adjuntar_ficha && !motivoFicha(r),
             }
       ),
     };
@@ -1026,6 +1095,27 @@ export function CotizacionForm({
             · precios {conIva ? "con IVA incluido" : "sin IVA"} ({etiquetaCondicion(f.condicion_iva)})
           </span>
         </p>
+        {f.renglones.length > 0 && (
+          <label
+            className="flex w-fit items-center gap-2 text-sm"
+            title={adjuntables.length ? "Las fichas van al final del PDF de la cotización, una por hoja." : "Ningún renglón tiene ficha."}
+          >
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--hud-cyan)]"
+              checked={todasAdjuntas}
+              disabled={!adjuntables.length}
+              onChange={(e) =>
+                setF((p) => ({
+                  ...p,
+                  renglones: p.renglones.map((r) => (motivoFicha(r) ? r : { ...r, adjuntar_ficha: e.target.checked })),
+                }))
+              }
+            />
+            Adjuntar todas las fichas
+            <span className="text-xs text-muted-foreground">(al final del PDF, una por hoja; un código repetido va una sola vez)</span>
+          </label>
+        )}
 
         {aviso && (
           <div className="space-y-2 rounded-md border border-hud-warn/50 bg-hud-warn/10 p-3 text-sm">
@@ -1123,8 +1213,41 @@ export function CotizacionForm({
                           onCambiar={(d) => cambiarDesarrollo(r.key, d)}
                           onUsarCodigo={(p) => usarCodigo(r.key, p)}
                           onSugerencias={(cods) => setCoinciden((c) => ({ ...c, [r.key]: cods }))}
+                          topes={topes}
                         />
                       )}
+                      {(() => {
+                        const motivo = motivoFicha(r);
+                        return (
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs">
+                            <label className={`flex items-center gap-1.5 ${motivo ? "text-muted-foreground" : ""}`} title={motivo ?? undefined}>
+                              <input
+                                type="checkbox"
+                                className="size-3.5 accent-[var(--hud-cyan)]"
+                                checked={!motivo && !!r.adjuntar_ficha}
+                                disabled={!!motivo}
+                                onChange={(e) => cambiarRenglon(r.key, { adjuntar_ficha: e.target.checked })}
+                              />
+                              Adjuntar ficha
+                            </label>
+                            {motivo ? (
+                              <span className="text-muted-foreground">{motivo}</span>
+                            ) : (
+                              !r.a_desarrollar &&
+                              r.id_producto && (
+                                <a
+                                  href={`/fichas/vista/pdf?producto=${r.id_producto}`}
+                                  target="_blank"
+                                  rel="noopener"
+                                  className="flex items-center gap-1 text-hud-cyan hover:underline"
+                                >
+                                  <Eye className="size-3.5" /> Ver ficha
+                                </a>
+                              )
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="py-2 pl-2">
                       <Input

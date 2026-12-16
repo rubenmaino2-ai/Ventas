@@ -15,6 +15,7 @@ import {
   type CondicionIva,
 } from "@/lib/cotizaciones";
 import { leerConfiguracion, leerDocumento, textosPrecios } from "../datos";
+import { topesFichaDe } from "@/lib/fichas";
 import type { FichaProducto } from "../renglon-desarrollo";
 import { AltasCotizacion, type AltaRenglon } from "./altas";
 import { EstadoBadge } from "../estado-badge";
@@ -76,6 +77,8 @@ type Renglon = {
   id_producto_base: string | null;
   codigo_base: string | null;
   observaciones_tecnicas: string | null;
+  d_vastago: number | null;
+  adjuntar_ficha: boolean;
   cantidad: number;
   precio_unitario: number;
   precio_final: number;
@@ -148,7 +151,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
         .schema("ventas")
         .from("cotizacion_renglones")
         .select(
-          "id_renglon, id_producto, codigo_nv, a_desarrollar, descripcion, carrera, largo, fuerza_n, id_terminal_carter, terminal_carter, id_terminal_vastago, terminal_vastago, id_producto_base, codigo_base, observaciones_tecnicas, cantidad, precio_unitario, precio_final"
+          "id_renglon, id_producto, codigo_nv, a_desarrollar, descripcion, carrera, largo, fuerza_n, id_terminal_carter, terminal_carter, id_terminal_vastago, terminal_vastago, id_producto_base, codigo_base, observaciones_tecnicas, d_vastago, adjuntar_ficha, cantidad, precio_unitario, precio_final"
         )
         .eq("id_cotizacion", id)
         .eq("activo", true)
@@ -200,6 +203,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
           terminal_vastago: r.terminal_vastago,
           cantidad: formatNumero(r.cantidad),
           precio: formatNumero(conIva ? r.precio_final : r.precio_unitario),
+          adjuntar_ficha: r.adjuntar_ficha,
         };
         if (!r.a_desarrollar) {
           return { ...comun, a_desarrollar: false, id_producto: r.id_producto, codigo_nv: r.codigo_nv };
@@ -231,6 +235,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
             id_tc: r.id_terminal_carter,
             id_tv: r.id_terminal_vastago,
             obs_tec: r.observaciones_tecnicas ?? "",
+            dv: r.d_vastago === null ? "" : String(Number(r.d_vastago)),
           },
         };
       }),
@@ -246,6 +251,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
           codigo={c.codigo}
           esPrueba={c.es_prueba}
           noCotizables={config?.clientes_no_cotizables ?? []}
+          topes={topesFichaDe(config)}
         />
         <Historial entradas={historial} />
       </div>
@@ -419,6 +425,16 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
                       )}
                       {r.observaciones_tecnicas && (
                         <span className="block text-xs text-muted-foreground">Obs. técnicas: {r.observaciones_tecnicas}</span>
+                      )}
+                      {(r.adjuntar_ficha || (!r.a_desarrollar && r.id_producto)) && (
+                        <a
+                          href={`/cotizaciones/${id}/ficha?orden=${r.orden}`}
+                          target="_blank"
+                          rel="noopener"
+                          className="block text-xs text-hud-cyan hover:underline"
+                        >
+                          Ver ficha{r.adjuntar_ficha ? " (va adjunta al PDF)" : ""}
+                        </a>
                       )}
                     </td>
                     <td className="py-2 text-right tabular-nums">{formatNumero(r.cantidad)}</td>

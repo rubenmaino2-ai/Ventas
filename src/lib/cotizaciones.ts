@@ -62,6 +62,14 @@ export type RenglonDocumento = {
   /** Con IVA incluido (las cotizaciones viejas no lo traen: se calcula). */
   precio_final?: number;
   subtotal_final?: number;
+  id_producto?: string | null;
+  /** A desarrollar: Ø del vástago y cárter calculado. */
+  d_vastago?: number | null;
+  carter_calculado?: number | null;
+  /** La ficha va al final del PDF (las cotizaciones viejas no lo traen: no va). */
+  adjuntar_ficha?: boolean;
+  /** Datos de la ficha congelados al enviar (formato de src/lib/ficha). */
+  ficha?: import("@/lib/fichas").DatosGuardados | null;
 };
 
 // ---------------------------------------------------------------------

@@ -4,28 +4,42 @@ import { esLectorVistaPrevia, paginaVistaPrevia } from "@/lib/vista-previa";
 /**
  * Link corto y público al PDF compartido por WhatsApp:
  * https://ventas.resortesnv.com.ar/c/COT-0001-k7Hq2pXa4m (cotización) o
- * /c/AST-0001-k7Hq2pXa4m (instructivo del Asistente).
+ * /c/AST-0001-k7Hq2pXa4m (instructivo del Asistente) o /c/FIC-0001-k7Hq2pXa4m
+ * (ficha de producto).
  * Sin login (proxy.ts la deja pasar). Vence a los 30 días.
  * Al lector de vistas previas de WhatsApp le devuelve la tarjeta (sin cliente
  * ni total); a las personas, el PDF.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const m = token.match(/^(COT|AST)-\d+-[A-Za-z0-9]{10}$/);
+  const m = token.match(/^(COT|AST|FIC)-\d+-[A-Za-z0-9]{10}$/);
   if (!m) return aviso("El link no es válido.", 404);
   const instructivo = m[1] === "AST";
-  const que = instructivo ? "del instructivo" : "de la cotización";
+  const ficha = m[1] === "FIC";
+  const que = instructivo ? "del instructivo" : ficha ? "de la ficha" : "de la cotización";
+  const lo = instructivo ? "lo" : "la";
+
+  const admin = createAdminClient();
+  // Ficha: la tarjeta y el archivo llevan el código del resorte (20017) o el FIC si es a desarrollar.
+  const datosFicha = ficha && admin
+    ? (((await admin.schema("ventas").rpc("link_pdf_ficha", { p_token: token })).data ?? []) as { codigo_nv: string | null; a_desarrollar: boolean }[])[0]
+    : undefined;
 
   if (esLectorVistaPrevia(request.headers.get("user-agent"))) {
     const codigo = token.replace(/-[A-Za-z0-9]{10}$/, "");
     return paginaVistaPrevia(
       instructivo
         ? { titulo: "Cómo colocar tu resorte a gas", descripcion: "Instructivo con tus medidas · Resortes NV", url: request.url }
-        : { titulo: `Cotización ${codigo}`, descripcion: "Resortes NV · Resortes a gas", url: request.url }
+        : ficha
+          ? {
+              titulo: datosFicha && !datosFicha.a_desarrollar && datosFicha.codigo_nv ? `Ficha ${datosFicha.codigo_nv}` : "Ficha del resorte a gas",
+              descripcion: "Medidas y terminales · Resortes NV",
+              url: request.url,
+            }
+          : { titulo: `Cotización ${codigo}`, descripcion: "Resortes NV · Resortes a gas", url: request.url }
     );
   }
 
-  const admin = createAdminClient();
   if (!admin) return aviso("El servicio no está disponible. Probá más tarde.", 503);
 
   const { data } = await admin.schema("ventas").rpc("link_pdf", { p_token: token });
@@ -35,17 +49,25 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     return aviso(
       instructivo
         ? `El link del instructivo ${link.codigo} venció. Pedinos que te lo enviemos de nuevo.`
-        : `El link de la cotización ${link.codigo} venció. Pedinos que te la enviemos de nuevo.`,
+        : ficha
+          ? "El link de la ficha venció. Pedinos que te la enviemos de nuevo."
+          : `El link de la cotización ${link.codigo} venció. Pedinos que te la enviemos de nuevo.`,
       410
     );
   }
 
   const { data: archivo, error } = await admin.storage.from("cotizaciones-pdf").download(link.ruta);
   if (error || !archivo) {
-    return aviso(`No se encontró el PDF ${que}. Pedinos que te ${instructivo ? "lo" : "la"} enviemos de nuevo.`, 404);
+    return aviso(`No se encontró el PDF ${que}. Pedinos que te ${lo} enviemos de nuevo.`, 404);
   }
 
-  const nombre = instructivo ? `${link.codigo}-Instructivo-NV-Resortes.pdf` : `${link.codigo}-NV-Resortes.pdf`;
+  const nombre = instructivo
+    ? `${link.codigo}-Instructivo-NV-Resortes.pdf`
+    : ficha
+      ? datosFicha && !datosFicha.a_desarrollar && datosFicha.codigo_nv
+        ? `Ficha-${datosFicha.codigo_nv}-NV-Resortes.pdf`
+        : `${link.codigo}-Ficha-NV-Resortes.pdf`
+      : `${link.codigo}-NV-Resortes.pdf`;
   return new Response(await archivo.arrayBuffer(), {
     headers: {
       "Content-Type": "application/pdf",

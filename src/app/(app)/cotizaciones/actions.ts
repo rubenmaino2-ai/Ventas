@@ -20,6 +20,8 @@ export type CotizacionPayload = {
   id_cotizacion?: string | null;
   /** Cotización nueva creada desde el Asistente (AST-): se vinculan las dos. */
   id_asistencia?: string | null;
+  /** Cotización nueva creada desde una ficha (FIC-): se vinculan las dos. */
+  id_ficha?: string | null;
   /** Uno de los dos: cliente del Dragon o prospecto. */
   id_cliente: string | null;
   id_prospecto: string | null;
@@ -51,6 +53,11 @@ export type CotizacionPayload = {
     id_terminal_carter?: string | null;
     id_terminal_vastago?: string | null;
     observaciones_tecnicas?: string | null;
+    /** A desarrollar: Ø del vástago y cárter calculado (src/lib/ficha/calculo.ts). */
+    d_vastago?: number | null;
+    carter_calculado?: number | null;
+    /** La ficha del renglón va al final del PDF. */
+    adjuntar_ficha?: boolean;
   }[];
 };
 
@@ -64,7 +71,7 @@ function refrescar(id?: string) {
 
 export async function guardarCotizacion(payload: CotizacionPayload): Promise<Resultado<{ id: string }>> {
   const supabase = await createClient();
-  const { id_asistencia, ...p } = payload;
+  const { id_asistencia, id_ficha, ...p } = payload;
   const { data, error } = await supabase.schema("ventas").rpc("guardar_cotizacion", { p });
   if (error) return { ok: false, error: mensajeError(error) };
   if (id_asistencia && !payload.id_cotizacion) {
@@ -76,6 +83,17 @@ export async function guardarCotizacion(payload: CotizacionPayload): Promise<Res
     if (errVinculo) {
       refrescar(data as string);
       return { ok: true, datos: { id: data as string }, mensaje: `Cotización creada, pero no se pudo vincular con la asistencia: ${mensajeError(errVinculo)}` };
+    }
+  }
+  if (id_ficha && !payload.id_cotizacion) {
+    const { error: errVinculo } = await supabase
+      .schema("ventas")
+      .rpc("vincular_ficha_cotizacion", { p_id_ficha: id_ficha, p_id_cotizacion: data as string });
+    revalidatePath("/fichas");
+    revalidatePath(`/fichas/${id_ficha}`);
+    if (errVinculo) {
+      refrescar(data as string);
+      return { ok: true, datos: { id: data as string }, mensaje: `Cotización creada, pero no se pudo vincular con la ficha: ${mensajeError(errVinculo)}` };
     }
   }
   refrescar(data as string);

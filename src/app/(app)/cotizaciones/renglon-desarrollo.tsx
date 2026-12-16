@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CircleAlert, Lightbulb, RotateCcw, X } from "lucide-react";
+import { CircleAlert, Eye, Lightbulb, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { NOMBRE_CAMBIO, terminalTexto } from "@/lib/cotizaciones";
 import { formatNumero, leerNumero } from "@/lib/formato";
+import { DIAMETROS_VASTAGO, TOPES_FICHA_DEFECTO, calcularDesarrollo, vastagoPorFuerza, type TopesFicha } from "@/lib/ficha/calculo";
 import { Buscador } from "./buscador";
 
 export type Terminal = { id_terminal: string; codigo: string; descripcion: string | null };
@@ -38,6 +39,8 @@ export type DatosDesarrollo = {
   id_tc: string | null;
   id_tv: string | null;
   obs_tec: string;
+  /** Ø del vástago: "" = según la fuerza (src/lib/ficha/calculo.ts). */
+  dv: string;
 };
 
 type ProductoBusqueda = { id_producto: string; codigo_nv: string; descripcion: string };
@@ -54,6 +57,38 @@ export function cambiosDesarrollo(d: DatosDesarrollo): string[] {
   if ((d.id_tc ?? null) !== (b.id_terminal_carter ?? null)) c.push("terminal_carter");
   if ((d.id_tv ?? null) !== (b.id_terminal_vastago ?? null)) c.push("terminal_vastago");
   return c;
+}
+
+/**
+ * Cárter y diámetros de un renglón a desarrollar (la misma cuenta que la
+ * ficha). Los errores no bloquean el guardado de la cotización: solo dicen
+ * por qué no se puede armar la ficha.
+ */
+export function calculoDesarrollo(d: DatosDesarrollo, terminales: Terminal[], topes: TopesFicha = TOPES_FICHA_DEFECTO) {
+  const cod = (id: string | null) => terminales.find((x) => x.id_terminal === id)?.codigo ?? "";
+  const entrada = {
+    largo: leerNumero(d.largo) ?? 0,
+    carrera: leerNumero(d.carrera) ?? 0,
+    fuerza: leerNumero(d.fuerza) ?? 0,
+    tc: cod(d.id_tc),
+    tv: cod(d.id_tv),
+    dVastago: leerNumero(d.dv),
+  };
+  return { entrada, r: calcularDesarrollo(entrada, topes) };
+}
+
+/** Link a la vista previa de la ficha de un renglón a desarrollar (sin guardar nada). */
+export function urlFichaDesarrollo(e: ReturnType<typeof calculoDesarrollo>["entrada"], base: string | null | undefined) {
+  const q = new URLSearchParams({
+    largo: String(e.largo),
+    carrera: String(e.carrera),
+    fuerza: String(e.fuerza),
+    tc: e.tc,
+    tv: e.tv,
+  });
+  if (e.dVastago) q.set("dv", String(e.dVastago));
+  if (base) q.set("base", base);
+  return `/fichas/vista/pdf?${q}`;
 }
 
 /**
@@ -85,9 +120,11 @@ export function RenglonDesarrollo({
   onCambiar,
   onUsarCodigo,
   onSugerencias,
+  topes = TOPES_FICHA_DEFECTO,
 }: {
   datos: DatosDesarrollo;
   terminales: Terminal[];
+  topes?: TopesFicha;
   onCambiar: (d: DatosDesarrollo) => void;
   onUsarCodigo: (p: FichaProducto) => void;
   onSugerencias: (codigos: string[]) => void;
@@ -166,6 +203,9 @@ export function RenglonDesarrollo({
   const descDeCodigo = (codigo: string | null) => terminales.find((x) => x.codigo === codigo)?.descripcion ?? null;
   const sinInfo = faltaInfoDesarrollo(datos);
   const conObs = !!datos.obs_tec.trim();
+  const calc = calculoDesarrollo(datos, terminales, topes);
+  const sugeridoVastago = vastagoPorFuerza(calc.entrada.fuerza, topes);
+  const hayMedidas = carrera !== null || largo !== null || fuerza !== null;
 
   return (
     <div className="mt-2 space-y-3 rounded-md border border-dashed border-hud-warn/50 bg-hud-warn/5 p-3">
@@ -203,7 +243,7 @@ export function RenglonDesarrollo({
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="space-y-1">
           <Label className="text-xs">Carrera (mm)</Label>
           <Input
@@ -266,7 +306,53 @@ export function RenglonDesarrollo({
           </select>
           {original("terminal_vastago", codTerminal(datos.base?.id_terminal_vastago))}
         </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Ø vástago</Label>
+          <select
+            value={datos.dv}
+            onChange={(e) => set({ dv: e.target.value })}
+            className="h-8 w-full rounded-md border border-input bg-input/30 px-2 text-sm"
+          >
+            <option value="">Según la fuerza{sugeridoVastago ? ` (${formatNumero(sugeridoVastago)})` : ""}</option>
+            {DIAMETROS_VASTAGO.map((d) => (
+              <option key={d} value={String(d)}>
+                {formatNumero(d)} mm{d === 12.45 ? " (GG)" : d === 16 ? " (EG)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
+
+      {hayMedidas && (
+        <div className="space-y-1 text-sm">
+          {calc.r.errores.length ? (
+            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+              <CircleAlert className="mt-px size-3.5 shrink-0" />
+              Sin ficha: {calc.r.errores.join(" ")}
+            </p>
+          ) : (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>
+                Cárter calculado <b>{formatNumero(calc.r.carter!)} mm</b> · Ø cuerpo {formatNumero(calc.r.dCuerpo!)} · Ø vástago{" "}
+                {formatNumero(calc.r.dVastago!)}
+              </span>
+              <a
+                href={urlFichaDesarrollo(calc.entrada, datos.base?.codigo_nv)}
+                target="_blank"
+                rel="noopener"
+                className="flex items-center gap-1 text-xs text-hud-cyan hover:underline"
+              >
+                <Eye className="size-3.5" /> Vista previa de la ficha
+              </a>
+            </p>
+          )}
+          {calc.r.avisos.map((t) => (
+            <p key={t} className="flex items-start gap-1.5 text-xs text-hud-warn">
+              <TriangleAlert className="mt-px size-3.5 shrink-0" /> {t}
+            </p>
+          ))}
+        </div>
+      )}
 
       <div className="space-y-1">
         <Label className="text-xs">Observaciones técnicas (van a Producción, no al PDF)</Label>

@@ -6,6 +6,7 @@ import { formatNumero } from "@/lib/formato";
 import { mensajeError } from "@/lib/sesion";
 import { descripcionDesarrollo, preciosConIva } from "@/lib/cotizaciones";
 import { leerAsistencia } from "@/lib/asistencias";
+import { topesFichaDe } from "@/lib/fichas";
 import { leerConfiguracion, textosPrecios } from "../datos";
 import {
   CotizacionForm,
@@ -32,6 +33,8 @@ type RenglonAsistencia = {
   id_terminal_carter?: string | null;
   id_terminal_vastago?: string | null;
   observaciones_tecnicas?: string | null;
+  d_vastago?: number | null;
+  adjuntar_ficha?: boolean;
 };
 type DesdeAsistencia = {
   id_asistencia: string;
@@ -46,17 +49,22 @@ type DesdeAsistencia = {
   renglon: RenglonAsistencia;
 };
 
+/** Lo que arma ventas.ficha_para_cotizacion(). */
+type DesdeFicha = Omit<DesdeAsistencia, "id_asistencia" | "cantidad"> & { id_ficha: string };
+
 /**
  * Cotización nueva: todas las condiciones salen de ventas.configuracion.
  * Con ?asistencia=ID (botón "Crear cotización" del Asistente) arranca con el
  * cliente y un renglón: el código sugerido, o "A desarrollar" con sus medidas.
+ * Con ?ficha=ID (botón "Crear cotización" de una ficha), lo mismo con la
+ * ficha: el código o las medidas, con "Adjuntar ficha" marcada.
  */
 export default async function NuevaCotizacionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ asistencia?: string; prospecto?: string }>;
+  searchParams: Promise<{ asistencia?: string; prospecto?: string; ficha?: string }>;
 }) {
-  const { asistencia, prospecto: idProspecto } = await searchParams;
+  const { asistencia, prospecto: idProspecto, ficha } = await searchParams;
   const supabase = await createClient();
   const { config, error } = await leerConfiguracion(supabase);
 
@@ -153,6 +161,7 @@ export default async function NuevaCotizacionPage({
             id_tc: r.id_terminal_carter ?? null,
             id_tv: r.id_terminal_vastago ?? null,
             obs_tec: r.observaciones_tecnicas ?? "",
+            dv: "",
           },
         },
       ];
@@ -161,6 +170,101 @@ export default async function NuevaCotizacionPage({
       clienteInicial = { id: desde.id_cliente, codigo: desde.cliente_codigo ?? "", razon_social: desde.cliente_nombre ?? "" };
     }
   }
+
+  // Desde una ficha.
+  let desdeFicha: DesdeFicha | null = null;
+  if (ficha && !asistencia) {
+    const { data, error: errF } = await supabase.schema("ventas").rpc("ficha_para_cotizacion", { p_id: ficha });
+    if (errF || !data) {
+      return (
+        <p className="flex items-start gap-2 text-sm text-destructive">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" />
+          {errF ? mensajeError(errF) : "La ficha no existe."}
+        </p>
+      );
+    }
+    desdeFicha = data as DesdeFicha;
+    const r = desdeFicha.renglon;
+    const n = (x: number | null | undefined) => (x === null || x === undefined ? null : Number(x));
+    const t = (x: number | null | undefined) => (x === null || x === undefined ? "" : formatNumero(Number(x)));
+    if (!r.a_desarrollar && r.id_producto) {
+      renglones = [
+        {
+          key: nuevaClaveRenglon(),
+          a_desarrollar: false,
+          id_producto: r.id_producto,
+          codigo_nv: r.codigo_nv ?? null,
+          descripcion: r.descripcion ?? "",
+          carrera: n(r.carrera),
+          largo: n(r.largo),
+          fuerza_n: n(r.fuerza_n),
+          terminal_carter: r.terminal_carter ?? null,
+          terminal_vastago: r.terminal_vastago ?? null,
+          cantidad: "1",
+          precio: "",
+          adjuntar_ficha: true,
+        },
+      ];
+    } else {
+      let base: FichaProducto | null = null;
+      if (r.id_producto_base) {
+        const { data: fb } = await supabase.schema("ventas").rpc("ficha_producto", { p_id_producto: r.id_producto_base });
+        base = ((fb ?? []) as FichaProducto[])[0] ?? null;
+      }
+      const { data: terms } = await supabase.schema("ventas").rpc("terminales");
+      const term = (idT: string | null | undefined) => ((terms ?? []) as Terminal[]).find((x) => x.id_terminal === idT);
+      const tc = term(r.id_terminal_carter);
+      const tv = term(r.id_terminal_vastago);
+      renglones = [
+        {
+          key: nuevaClaveRenglon(),
+          a_desarrollar: true,
+          id_producto: null,
+          codigo_nv: null,
+          descripcion: descripcionDesarrollo(
+            {
+              codigo_base: base?.codigo_nv ?? null,
+              carrera: n(r.carrera),
+              largo: n(r.largo),
+              fuerza_n: n(r.fuerza_n),
+              terminal_carter: tc?.codigo ?? null,
+              terminal_carter_desc: tc?.descripcion ?? null,
+              terminal_vastago: tv?.codigo ?? null,
+              terminal_vastago_desc: tv?.descripcion ?? null,
+            },
+            formatNumero
+          ),
+          desc_auto: true,
+          carrera: n(r.carrera),
+          largo: n(r.largo),
+          fuerza_n: n(r.fuerza_n),
+          terminal_carter: tc?.codigo ?? null,
+          terminal_vastago: tv?.codigo ?? null,
+          cantidad: "1",
+          precio: "",
+          adjuntar_ficha: true,
+          dev: {
+            base,
+            carrera: t(r.carrera),
+            largo: t(r.largo),
+            fuerza: t(r.fuerza_n),
+            id_tc: r.id_terminal_carter ?? null,
+            id_tv: r.id_terminal_vastago ?? null,
+            obs_tec: r.observaciones_tecnicas ?? "",
+            dv: r.d_vastago === null || r.d_vastago === undefined ? "" : String(Number(r.d_vastago)),
+          },
+        },
+      ];
+    }
+    if (desdeFicha.id_cliente) {
+      clienteInicial = {
+        id: desdeFicha.id_cliente,
+        codigo: desdeFicha.cliente_codigo ?? "",
+        razon_social: desdeFicha.cliente_nombre ?? "",
+      };
+    }
+  }
+  const origen = desde ?? desdeFicha;
 
   // "Cotizar" desde la lista de prospectos: arranca a su nombre, con su
   // situación fiscal (define el IVA) y su contacto.
@@ -175,9 +279,9 @@ export default async function NuevaCotizacionPage({
     cliente: null,
     prospecto,
     condicion_iva: prospecto?.condicion_iva ?? "responsable_inscripto",
-    atencion: desde?.contacto ?? prospecto?.contacto ?? "",
-    contacto_email: desde?.contacto_email ?? prospecto?.email ?? "",
-    contacto_telefono: desde?.contacto_telefono ?? prospecto?.telefono ?? "",
+    atencion: origen?.contacto ?? prospecto?.contacto ?? "",
+    contacto_email: origen?.contacto_email ?? prospecto?.email ?? "",
+    contacto_telefono: origen?.contacto_telefono ?? prospecto?.telefono ?? "",
     fecha: hoy,
     validez_dias: String(config.validez_dias),
     plazo_entrega_dias: String(config.plazo_entrega_dias),
@@ -209,20 +313,33 @@ export default async function NuevaCotizacionPage({
               : ". No tiene cliente del Dragon: se cotiza como prospecto con los datos de la consulta (revisalos y tocá Crear prospecto). Si ya es cliente, elegí \"Cliente del Dragon\" y buscalo."}
           </p>
         )}
+        {desdeFicha && (
+          <p className="mt-1 text-sm text-hud-cyan">
+            Desde la ficha{" "}
+            <Link href={`/fichas/${desdeFicha.id_ficha}`} className="font-mono underline">
+              {desdeFicha.codigo}
+            </Link>
+            {desdeFicha.id_cliente
+              ? ". La ficha va adjunta al final del PDF."
+              : ". No tiene cliente del Dragon: se cotiza como prospecto con los datos de la ficha (revisalos y tocá Crear prospecto). Si ya es cliente, elegí \"Cliente del Dragon\" y buscalo."}
+          </p>
+        )}
       </div>
       <CotizacionForm
         inicial={inicial}
         textos={textos}
         clienteInicial={clienteInicial}
         idAsistencia={desde?.id_asistencia ?? null}
+        idFicha={desdeFicha?.id_ficha ?? null}
+        topes={topesFichaDe(config)}
         prospectoSugerido={
-          desde && !desde.id_cliente
+          origen && !origen.id_cliente && (desde || origen.cliente_nombre || origen.contacto)
             ? {
-                nombre: desde.cliente_nombre ?? desde.contacto ?? "",
-                contacto: desde.contacto ?? "",
-                telefono: desde.contacto_telefono ?? "",
-                email: desde.contacto_email ?? "",
-                observaciones: `Consulta del asistente ${desde.codigo}.`,
+                nombre: origen.cliente_nombre ?? origen.contacto ?? "",
+                contacto: origen.contacto ?? "",
+                telefono: origen.contacto_telefono ?? "",
+                email: origen.contacto_email ?? "",
+                observaciones: desde ? `Consulta del asistente ${desde.codigo}.` : `Ficha ${origen.codigo}.`,
               }
             : null
         }

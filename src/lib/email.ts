@@ -155,3 +155,48 @@ export function plantillaInstructivo({
   const text = [...parrafos, "", "--", ...firma].join("\n");
   return { html, text };
 }
+
+/** Mail de una ficha de producto (con el PDF adjunto). */
+export function plantillaFicha({
+  codigo,
+  para,
+  aDesarrollar,
+  codigoResorte,
+  preparo,
+  empresa,
+}: {
+  codigo: string;
+  para: string | null;
+  aDesarrollar: boolean;
+  codigoResorte: string | null;
+  preparo: string;
+  empresa: { telefono: string; whatsapp: string; email: string; web: string; direccion: string; ciudad: string };
+}): { html: string; text: string } {
+  const saludo = para ? `Hola ${para},` : "Hola,";
+  const parrafos = aDesarrollar
+    ? [
+        saludo,
+        "Te enviamos adjunta la ficha del resorte a gas a desarrollar, con las medidas propuestas.",
+        "Confirmanos si están bien antes de avanzar. Cualquier duda, escribinos. ¡Muchas gracias!",
+      ]
+    : [
+        saludo,
+        `Te enviamos adjunta la ficha del resorte a gas NV ${codigoResorte ?? ""}, con sus medidas y terminales.`,
+        "Cualquier duda, escribinos. ¡Muchas gracias!",
+      ];
+  const firma = [`${preparo}`, "NV Resortes · Resortes a gas", `${empresa.direccion} · ${empresa.ciudad}`, `Tel. ${empresa.telefono} · WA ${empresa.whatsapp}`, `${empresa.email} · ${empresa.web}`];
+
+  const html = `
+  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 0 0 24px; color: #1a1a1a;">
+    <div style="height: 4px; background: #92C842;"></div>
+    <p style="font-family: Menlo, Consolas, monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #6b7280; margin: 18px 0 16px;">
+      Ficha ${escapar(aDesarrollar ? codigo : (codigoResorte ?? codigo))} &middot; NV Resortes
+    </p>
+    ${parrafos.map((p) => `<p style="font-size: 14px; line-height: 1.6; margin: 0 0 12px;">${escapar(p)}</p>`).join("\n")}
+    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
+    <p style="font-size: 12px; line-height: 1.6; color: #4b5563; margin: 0;">${firma.map(escapar).join("<br />")}</p>
+  </div>`;
+
+  const text = [...parrafos, "", "--", ...firma].join("\n");
+  return { html, text };
+}

@@ -354,6 +354,78 @@ Instructivo, `?editar=ID` si no se envió, `?duplicar=ID`, detalle `[id]`).
   AST-…"; prop `prospectoSugerido` de `CotizacionForm`). Se puede cancelar
   y buscar un prospecto ya cargado o pasar a "Cliente del Dragon".
 
+## Fichas de producto (FIC-0001…, migración `20261218000010`)
+
+Hoja A4 apaisada con el dibujo del resorte en proporción, medidas, fuerza y
+terminales. Sirve para mandar la ficha de un código del catálogo, adjuntarla
+a una cotización o proponer las medidas de uno a desarrollar. Pantallas en
+`src/app/(app)/fichas/` (lista, `nueva` con `?producto=` / `?editar=` (solo
+si no se envió) / `?duplicar=`, detalle `[id]`). Menú entre Cotizaciones y
+Asistente.
+
+- **Dibujo** (`src/lib/ficha/`, ficha.js del prototipo pasado a TS **sin
+  cambiar formas, textos ni fórmulas**): `dibujo.ts` (`fichaSVG()` → texto
+  SVG; único cambio: el pie con teléfono y web de Configuración),
+  `terminales.ts` (dibujos por código: 5R, 4R, 20, 01, 1R, 3R, 14, 25, ST),
+  `calculo.ts` (`calcularDesarrollo()`: cárter, Ø cuerpo y Ø vástago de uno
+  a desarrollar, errores que bloquean y avisos; topes de
+  `configuracion.tope_vastago_8/10/12`), `validar.ts` (bloqueos de un código
+  del catálogo), `nodos.ts`. **Un solo origen**: la pantalla pinta el texto
+  SVG (`components/ficha/ficha-svg.tsx`) y el PDF lo convierte a `<Svg>` de
+  react-pdf (`lib/pdf/ficha-pdf.tsx`, vectorial, degradados incluidos). El
+  código del terminal (5R, 01…) se ve en la app; en la ficha, solo el nombre.
+- **Prueba**: `npm run test:ficha` (casos del prototipo, control 20017 →
+  cárter 245, Ø 18,5 / 8, bloqueos). **El zip de referencia y muestra.html
+  NO se suben** (medidas reales del catálogo; repo público).
+- **Datos del catálogo**: `ventas.datos_ficha(ids[])` (RG/GG activos, no en
+  desarrollo): medidas, terminales, Ø cuerpo = número después de "Øe" del
+  insumo `tubo`, Ø vástago = número después de "Ø" del insumo `vastago`
+  (solo `formula_lineas.activo`). Bloquea (`motivoBloqueo`): falta medida /
+  fuerza / diámetro, terminal sin dibujo ("Falta el dibujo del terminal 36"),
+  o la suma cárter + carrera + terminales difiere más de 5 mm del largo
+  ("Las medidas del catálogo no cierran…"). Entre 1 y 5 mm sale igual (sin
+  acotar el centro de los terminales) y avisa solo en pantalla.
+- **A desarrollar**: "Basado en" (precarga), largo, carrera, fuerza,
+  terminales (los que tienen dibujo), Ø vástago "según la fuerza" o elegido.
+  Cárter mínimo carrera + 35 (Ø8/Ø10) o + 60 (GG 12,45 / EG 16). Avisa si
+  `buscar_por_medidas` encuentra un código ("Usar este código"). La ficha
+  dice "A DESARROLLAR" y "medidas sujetas a confirmación técnica".
+- **Tablas**: `ventas.fichas` (numeración `numeracion.ultimo_ficha`, copia
+  de todos los datos en `datos`, `avisos`, destinatario, `id_cotizacion`,
+  prueba, baja lógica, historial) y `ventas.ficha_envios`. Mirar o descargar
+  no guarda; se guarda con Guardar, al enviar o al crear cotización.
+  Funciones: `guardar_ficha` (a desarrollar: la app calcula y la base
+  controla que esté todo), `cliente_ficha`, `marcar_prueba_ficha`,
+  `baja_ficha`, `registrar_envio_ficha`, `ficha_para_cotizacion`,
+  `vincular_ficha_cotizacion`, `crear_link_pdf_ficha`, `link_pdf_ficha`.
+- **PDF**: guardada `/fichas/[id]/pdf` (de la copia); sin guardar
+  `/fichas/vista/pdf?producto=ID` o `?largo=&carrera=&fuerza=&tc=&tv=&dv=&base=`.
+  Archivo `Ficha-20017-NV-Resortes.pdf` / `FIC-0001-Ficha-NV-Resortes.pdf`.
+- **Envíos** como el Asistente (`fichas/actions.ts`, hook `fichas/envio.tsx`):
+  mail (`plantillaFicha`), WhatsApp con el PDF en el celular y link corto
+  `/c/FIC-0001-xxxxxxxxxx` en la PC (`links_pdf.id_ficha`; el check
+  `links_pdf_un_documento` exige uno solo de cotización / asistencia /
+  ficha). Tarjeta "Ficha 20017" / "Medidas y terminales · Resortes NV".
+- **Crear cotización**: `/cotizaciones/nueva?ficha=ID`, igual que desde el
+  Asistente, con "Adjuntar ficha" marcada; vínculo en los dos sentidos
+  (`cotizaciones.id_ficha` ↔ `fichas.id_cotizacion`).
+- **Fichas en la cotización**: por renglón "Adjuntar ficha" y arriba
+  "Adjuntar todas" (apagadas; deshabilitadas con el porqué si no se puede
+  dibujar). `cotizacion_renglones.adjuntar_ficha`; `documento()` agrega
+  `ficha` (`_ficha_renglon`) a esos renglones y queda en `congelado` al
+  enviar. `fichasDeCotizacion()` (`lib/fichas.ts`): van al final del mismo
+  PDF, una por hoja, código repetido una sola vez; "Hoja N de M" cuenta solo
+  las de la cotización. **Sin fichas el PDF es idéntico al de antes**
+  (comparado píxel a píxel). Detalle: "Ver ficha" por renglón
+  (`/cotizaciones/[id]/ficha?orden=N`).
+- **Renglón a desarrollar**: Ø vástago (`d_vastago`, según la fuerza o
+  elegido), cárter calculado (`carter_calculado`) y avisos de
+  `calcularDesarrollo` (no bloquean el guardado), vista previa de la ficha.
+  Al pedir el alta del código, Ø vástago y cárter calculado van a
+  Producción en las observaciones técnicas.
+- Pendiente: regulables, dibujos de los terminales que faltan, fichas en la
+  web pública.
+
 ## Pedido para el Dragon
 
 **Un solo lugar: `src/lib/dragon/pedido.ts`.** `armarPedidoDragon(doc)` (qué
@@ -397,4 +469,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261215000010 · Asistente de resortes: asistencias, catálogo, links AST, topes (aplicada 15/12/2026)
 - [x] 20261216000010 · Catálogo de resortes rápido + `catalogo_resortes_json()` (aplicada 16/12/2026)
 - [x] 20261217000010 · Prospectos, fecha de entrega en el pedido, terminales con descripción, a desarrollar con solo observaciones (aplicada 15/12/2026)
+- [x] 20261218000010 · Fichas de producto: `datos_ficha`, fichas FIC-, envíos, links FIC, fichas adjuntas a la cotización, Ø vástago y cárter en a desarrollar (aplicada 16/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

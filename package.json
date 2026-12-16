@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:motor": "node --experimental-strip-types --no-warnings --test scripts/probar-motor.mjs"
+    "test:motor": "node --experimental-strip-types --no-warnings --test scripts/probar-motor.mjs",
+    "test:ficha": "node --experimental-strip-types --no-warnings --test scripts/probar-ficha.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.2",

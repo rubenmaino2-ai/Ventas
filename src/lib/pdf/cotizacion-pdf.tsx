@@ -10,6 +10,9 @@ import {
   type DocumentoCotizacion,
 } from "@/lib/cotizaciones";
 import { formatFechaISO, formatNumero, formatPesos, formatPorcentaje } from "@/lib/formato";
+import type { DatosFicha } from "@/lib/ficha/dibujo";
+import { fichasDeCotizacion, pieDe } from "@/lib/fichas";
+import { PaginaFicha } from "./ficha-pdf";
 
 /**
  * PDF de la cotización (A4 vertical), diseño aprobado:
@@ -205,10 +208,13 @@ export function CotizacionPDF({
   doc,
   isotipo,
   logotipo,
+  fichas = [],
 }: {
   doc: DocumentoCotizacion;
   isotipo: { data: Buffer; format: "png" };
   logotipo: { data: Buffer; format: "png" };
+  /** Fichas de los renglones con "Adjuntar ficha": van al final, una por hoja. */
+  fichas?: DatosFicha[];
 }) {
   const e = doc.empresa;
   const conIva = doc.precios_con_iva;
@@ -385,21 +391,33 @@ export function CotizacionPDF({
         <Text
           fixed
           style={s.hoja}
-          render={({ pageNumber, totalPages }) => (totalPages > 1 ? `Hoja ${pageNumber} de ${totalPages}` : "")}
+          render={({ pageNumber, totalPages }) => {
+            // Las hojas de las fichas no cuentan: "Hoja 1 de 1" es la cotización.
+            const hojas = totalPages - fichas.length;
+            return hojas > 1 ? `Hoja ${pageNumber} de ${hojas}` : "";
+          }}
         />
         <View fixed style={s.franjaNegra}>
           <Text style={s.franjaTexto}>{contactos}</Text>
         </View>
       </Page>
+      {fichas.map((f, i) => (
+        <PaginaFicha key={`ficha${i}`} datos={f} pie={pieDe({ empresa_telefono: e.telefono, empresa_web: e.web })} />
+      ))}
     </Document>
   );
 }
 
-/** PDF listo (Buffer) para descargar o adjuntar. */
+/** PDF listo (Buffer) para descargar o adjuntar. Sin fichas adjuntas, igual que siempre. */
 export async function generarPdfCotizacion(doc: DocumentoCotizacion): Promise<Buffer> {
   registrarFuentes();
   return renderToBuffer(
-    <CotizacionPDF doc={doc} isotipo={leerLogo("nv-isotipo.png")} logotipo={leerLogo("nv-logotipo-negro.png")} />
+    <CotizacionPDF
+      doc={doc}
+      isotipo={leerLogo("nv-isotipo.png")}
+      logotipo={leerLogo("nv-logotipo-negro.png")}
+      fichas={fichasDeCotizacion(doc)}
+    />
   );
 }
 
