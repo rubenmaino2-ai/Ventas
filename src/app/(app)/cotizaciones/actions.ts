@@ -22,6 +22,8 @@ export type CotizacionPayload = {
   id_asistencia?: string | null;
   /** Cotización nueva creada desde una ficha (FIC-): se vinculan las dos. */
   id_ficha?: string | null;
+  /** Cotización nueva duplicada de otra: queda la nota en el historial (sin vínculo). */
+  duplicada_de?: string | null;
   /** Uno de los dos: cliente del Dragon o prospecto. */
   id_cliente: string | null;
   id_prospecto: string | null;
@@ -71,9 +73,13 @@ function refrescar(id?: string) {
 
 export async function guardarCotizacion(payload: CotizacionPayload): Promise<Resultado<{ id: string }>> {
   const supabase = await createClient();
-  const { id_asistencia, id_ficha, ...p } = payload;
+  const { id_asistencia, id_ficha, duplicada_de, ...p } = payload;
   const { data, error } = await supabase.schema("ventas").rpc("guardar_cotizacion", { p });
   if (error) return { ok: false, error: mensajeError(error) };
+  if (duplicada_de && !payload.id_cotizacion) {
+    // Solo una nota en el historial: no se vincula con la original.
+    await supabase.schema("ventas").rpc("nota_duplicada", { p_id: data as string, p_origen: duplicada_de });
+  }
   if (id_asistencia && !payload.id_cotizacion) {
     const { error: errVinculo } = await supabase
       .schema("ventas")
@@ -304,6 +310,19 @@ export async function eliminarCotizacion(id: string): Promise<Resultado<{ codigo
   refrescar();
   if (error) return { ok: false, error: mensajeError(error) };
   return { ok: true, datos: { codigo: data as string } };
+}
+
+/**
+ * Corregir (revisión): crea COT-0012-R1 en Borrador copiando todo y la
+ * original pasa a Reemplazada. Siempre se corrige la última: si ya hay una
+ * revisión en Borrador, devuelve esa.
+ */
+export async function corregirCotizacion(id: string): Promise<Resultado<{ id: string; codigo: string; nueva: boolean }>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.schema("ventas").rpc("corregir_cotizacion", { p_id: id });
+  refrescar(id);
+  if (error) return { ok: false, error: mensajeError(error) };
+  return { ok: true, datos: data as { id: string; codigo: string; nueva: boolean } };
 }
 
 /** Anular (Enviada, Aprobada, Rechazada o Vencida) con motivo obligatorio. */

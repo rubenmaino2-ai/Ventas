@@ -28,6 +28,9 @@ type Fila = {
   id_prospecto: string | null;
   pendientes_alta: number;
   motivo_anulacion: string | null;
+  revision: number;
+  reemplazada_por: string | null;
+  reemplazada_por_codigo: string | null;
 };
 
 type Eliminada = {
@@ -46,7 +49,7 @@ const ELIMINADAS = "eliminadas";
 
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 
-type Filtros = { estado?: string; q?: string; desde?: string; hasta?: string };
+type Filtros = { estado?: string; q?: string; desde?: string; hasta?: string; reemplazadas?: string };
 
 export default async function CotizacionesPage({ searchParams }: { searchParams: Promise<Filtros> }) {
   const f = await searchParams;
@@ -61,17 +64,24 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
     .from("cotizaciones_lista")
     .select("*")
     .order("numero", { ascending: false })
+    .order("revision", { ascending: false })
     .limit(300);
   if (f.estado && !verEliminadas) consulta = consulta.eq("estado", f.estado);
   if (f.desde) consulta = consulta.gte("fecha", f.desde);
   if (f.hasta) consulta = consulta.lte("fecha", f.hasta);
   const q = f.q?.trim().replace(/[,()%]/g, " ");
+  // Buscar por número ("COT-0012", "12") trae todas sus revisiones;
+  // "COT-0012-R1" solo esa.
+  const buscaNumero = q?.match(/^(?:cot-?)?0*(\d+)(?:-?r(\d+))?$/i);
   if (q) {
-    const numero = q.match(/^(?:cot-?)?0*(\d+)$/i)?.[1];
     const condiciones = [`cliente_razon_social.ilike.%${q}%`, `cliente_codigo.ilike.${q}%`, `atencion.ilike.%${q}%`];
-    if (numero) condiciones.push(`numero.eq.${numero}`);
+    if (buscaNumero?.[2]) condiciones.push(`and(numero.eq.${buscaNumero[1]},revision.eq.${buscaNumero[2]})`);
+    else if (buscaNumero) condiciones.push(`numero.eq.${buscaNumero[1]}`);
     consulta = consulta.or(condiciones.join(","));
   }
+  // Por defecto, solo la última revisión de cada número.
+  const verReemplazadas = f.reemplazadas === "1" || f.estado === "reemplazada" || !!buscaNumero;
+  if (!verReemplazadas) consulta = consulta.neq("estado", "reemplazada");
 
   const hoyMes = claveDiaActual(); // AAAA-MM-DD
   const inicioMes = `${hoyMes.slice(0, 7)}-01`;
@@ -98,7 +108,7 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
   const mes = MESES[Number(hoyMes.slice(5, 7)) - 1];
   const filas = (data ?? []) as Fila[];
   const hoy = claveDiaActual();
-  const hayFiltros = Boolean(f.estado || f.q || f.desde || f.hasta);
+  const hayFiltros = Boolean(f.estado || f.q || f.desde || f.hasta || f.reemplazadas);
 
   return (
     <div className="space-y-5">
@@ -179,7 +189,11 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
           </Label>
           <Input id="hasta" name="hasta" type="date" defaultValue={f.hasta ?? ""} />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title="Muestra también las versiones viejas que se corrigieron">
+            <input type="checkbox" name="reemplazadas" value="1" defaultChecked={f.reemplazadas === "1"} className="size-3.5" />
+            Ver reemplazadas
+          </label>
           <Button type="submit" variant="secondary">
             Filtrar
           </Button>
@@ -265,6 +279,14 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                     <Link href={`/cotizaciones/${c.id_cotizacion}`} className="font-mono font-bold text-hud-cyan hover:underline">
                       {c.codigo}
                     </Link>
+                    {c.revision > 0 && (
+                      <span
+                        className="ml-2 rounded bg-hud-cyan-soft px-1.5 text-[10px] font-bold text-hud-cyan"
+                        title={`Revisión ${c.revision}: corrige a la anterior`}
+                      >
+                        R{c.revision}
+                      </span>
+                    )}
                     {c.es_prueba && (
                       <span className="ml-2 rounded bg-hud-warn/15 px-1.5 text-[10px] font-bold text-hud-warn">PRUEBA</span>
                     )}
@@ -300,6 +322,14 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                       </span>
                     )}
                     {c.pedido_nro && <span className="ml-2 font-mono text-[11px] text-muted-foreground">{c.pedido_nro}</span>}
+                    {c.reemplazada_por && (
+                      <Link
+                        href={`/cotizaciones/${c.reemplazada_por}`}
+                        className="mt-0.5 block font-mono text-[11px] text-muted-foreground hover:underline"
+                      >
+                        → {c.reemplazada_por_codigo}
+                      </Link>
+                    )}
                     {c.estado === "anulada" && c.motivo_anulacion && (
                       <span className="mt-0.5 block max-w-[220px] truncate text-[11px] text-muted-foreground" title={c.motivo_anulacion}>
                         {c.motivo_anulacion}

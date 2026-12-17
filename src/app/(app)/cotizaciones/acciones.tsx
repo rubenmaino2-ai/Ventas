@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import {
   Ban,
   CheckCircle2,
+  Copy,
+  PencilLine,
   Download,
   FileDown,
   FileText,
@@ -39,6 +41,7 @@ import type { EstadoCotizacion } from "@/lib/cotizaciones";
 import {
   anularCotizacion,
   cambiarEstado,
+  corregirCotizacion,
   eliminarCotizacion,
   enviarPorMail,
   generarPedidoDragon,
@@ -72,6 +75,7 @@ export function AccionesCotizacion({
   plazoDias = 0,
   fechaEntregaPedido = null,
   prospecto = null,
+  idCorrige = null,
 }: {
   id: string;
   codigo: string;
@@ -86,6 +90,8 @@ export function AccionesCotizacion({
   fechaEntregaPedido?: string | null;
   /** Cotización a un prospecto todavía no vinculado con un cliente del Dragon. */
   prospecto?: { nombre: string; cuit: string | null } | null;
+  /** Revisión (COT-0012-R1): a cuál corrige. Al eliminarla, la original vuelve a su estado. */
+  idCorrige?: string | null;
 }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -107,7 +113,9 @@ export function AccionesCotizacion({
   const esperaRespuesta = estado === "enviada" || estado === "vencida";
   const sePuedeAnular = ["enviada", "aprobada", "esperando_alta", "rechazada", "vencida"].includes(estado);
   const tienePedido = estado === "pedido_generado" || estado === "convertida";
-  const sePuedeEliminar = borrador || esPrueba;
+  const sePuedeEliminar = (borrador || esPrueba) && estado !== "reemplazada";
+  // Corregir: crea la revisión (COT-0012-R1). Desde una reemplazada abre la última.
+  const sePuedeCorregir = ["enviada", "vencida", "rechazada", "aprobada", "esperando_alta", "reemplazada"].includes(estado);
   const ocupado = pendiente || bloqueado;
 
   async function preparar() {
@@ -125,6 +133,27 @@ export function AccionesCotizacion({
       toast.success(r.mensaje ?? exito ?? "Listo.");
       despues?.();
       router.refresh();
+    });
+  }
+
+  /** Revisión: COT-0012 → COT-0012-R1 en Borrador (o abre la que ya está en Borrador). */
+  function corregir() {
+    if (estado !== "reemplazada" && !confirm(
+      `¿Corregir ${codigo}? Se crea una revisión en Borrador con todo copiado y ${codigo} pasa a "Reemplazada". Lo que ya se envió no cambia.`
+    )) return;
+    iniciar(async () => {
+      const r = await corregirCotizacion(id);
+      if (!r.ok || !r.datos) return void toast.error(r.ok ? "No se pudo corregir." : r.error);
+      toast.success(r.datos.nueva ? `Se creó ${r.datos.codigo}: corregila y enviala.` : `Abriendo ${r.datos.codigo} (la última revisión).`);
+      router.push(`/cotizaciones/${r.datos.id}`);
+    });
+  }
+
+  /** Duplicar: cotización nueva con otro número; el cliente se elige de nuevo. */
+  function duplicar() {
+    iniciar(async () => {
+      if (!(await preparar())) return;
+      router.push(`/cotizaciones/nueva?duplicar=${id}`);
     });
   }
 
@@ -286,6 +315,14 @@ export function AccionesCotizacion({
             <Send className="size-4" /> Marcar como enviada
           </Button>
         )}
+        {sePuedeCorregir && (
+          <Button variant="outline" onClick={corregir} disabled={ocupado}>
+            <PencilLine className="size-4" /> {estado === "reemplazada" ? "Corregir (abre la última)" : "Corregir"}
+          </Button>
+        )}
+        <Button variant="ghost" onClick={duplicar} disabled={ocupado}>
+          <Copy className="size-4" /> Duplicar
+        </Button>
       </div>
 
       {(esperaRespuesta || esperaAlta || estado === "aprobada" || estado === "rechazada" || estado === "pedido_generado") && (
@@ -394,12 +431,15 @@ export function AccionesCotizacion({
               const aviso = borrador
                 ? `¿Eliminar ${codigo}? Se borra con sus renglones y no se puede recuperar.`
                 : `¿Eliminar ${codigo}? Es de prueba: se borra con sus renglones y no se puede recuperar.`;
-              if (!confirm(`${aviso} El número ${codigo} no se vuelve a usar.`)) return;
+              const cierre = idCorrige
+                ? "La cotización que corrige vuelve al estado que tenía."
+                : `El número ${codigo} no se vuelve a usar.`;
+              if (!confirm(`${aviso} ${cierre}`)) return;
               iniciar(async () => {
                 const r = await eliminarCotizacion(id);
                 if (!r.ok) return void toast.error(r.error);
                 toast.success(`${codigo} eliminada.`);
-                router.push("/cotizaciones");
+                router.push(idCorrige ? `/cotizaciones/${idCorrige}` : "/cotizaciones");
               });
             }}
           >

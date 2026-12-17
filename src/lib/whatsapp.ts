@@ -28,6 +28,7 @@ export function textoWhatsapp(doc: DocumentoCotizacion, link?: string | null): s
   const lineas = [
     `${saludo}, ¿cómo estás? Te enviamos la cotización ${doc.codigo} de NV Resortes, válida hasta el ${formatFechaISO(doc.valida_hasta)}.`,
   ];
+  if (doc.corrige) lineas.push("Te reenviamos la cotización con los cambios que charlamos.");
   if (link) lineas.push(`Podés verla y descargarla acá: ${link}`);
   lineas.push("Quedamos a la espera de tu confirmación. ¡Muchas gracias!");
   return lineas.join("\n");

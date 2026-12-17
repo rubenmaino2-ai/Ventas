@@ -82,6 +82,7 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   `cambiar_estado` (aprobada / rechazada / deshacer → enviada),
   `marcar_pedido_generado`, `marcar_prueba`, `eliminar_cotizacion`,
   `anular_cotizacion(id, motivo)`, `cotizaciones_eliminadas()`,
+  `corregir_cotizacion(id)`, `nota_duplicada(id, origen)`,
   `actualizar_estados()`, `historial_cotizacion`, `guardar_configuracion`.
   Etapa 3 (migraciones `20261208000010` y `…011`): `condicion_iva_cliente`,
   `sugerencias_cliente`, `precios_lista`, `terminales`, `ficha_producto`,
@@ -245,7 +246,8 @@ que estar en *Exposed schemas* de la Data API de Supabase.
 ## Estados
 
 Borrador → Enviada → Aprobada (o Aprobada – esperando alta de código) / Rechazada / Vencida → Pedido generado → Convertida.
-Además: **Anulada** (migración `20261209000012`).
+Además: **Anulada** (migración `20261209000012`) y **Reemplazada** (corregida
+por una revisión, ver "Corregir (revisión) y Duplicar").
 
 - Solo **Borrador** se edita. Mail, WhatsApp o "Marcar como enviada" la pasan
   a Enviada y congelan la copia.
@@ -436,6 +438,52 @@ Asistente.
 - Pendiente: regulables, dibujos de los terminales que faltan, fichas en la
   web pública.
 
+## Corregir (revisión) y Duplicar (migraciones `20261219000010` y `…011`)
+
+**Regla: lo enviado no se modifica nunca** (copia congelada, PDF y links
+ya mandados siguen mostrando lo que vio el cliente).
+
+- **Corregir** (botón en Enviada, Vencida, Rechazada, Aprobada y esperando
+  alta; no en Borrador, Pedido generado, Convertida ni Anulada):
+  `corregir_cotizacion(id)` crea una cotización nueva en Borrador con el
+  **mismo número** y `revision` + 1 → `codigo` = `COT-0012-R1`, `-R2`… (el
+  trigger de numeración no consume número para las revisiones; único
+  `(id_empresa, numero, revision)`). Copia cliente, contacto, condiciones,
+  descuento, IVA, prueba, `id_asistencia`/`id_ficha` y todos los renglones
+  (con `id_muestra` y códigos asignados). Fecha = hoy (validez desde hoy).
+  Siempre corrige la última (sigue `reemplazada_por`); si la última es una
+  revisión en Borrador, la abre. La original pasa a **`reemplazada`**
+  (`reemplazada_por`, `reemplazada_en`, `estado_antes_reemplazo`); la
+  revisión guarda `id_corrige`. Historial: `corregida` (original) y
+  `correccion` (revisión), con quién y cuándo.
+- Eliminar una revisión (Borrador o de prueba) devuelve la original al
+  estado que tenía. Una Reemplazada no se elimina (primero la revisión),
+  no se reenvía, no cambia de estado.
+- `documento()` trae `revision` y `corrige` (código de la anterior). PDF:
+  número completo y "Esta cotización reemplaza a la COT-0012." en el cierre
+  (sin revisión el PDF es idéntico, comparado píxel a píxel). WhatsApp
+  agrega "Te reenviamos la cotización con los cambios que charlamos.". CSV:
+  observaciones = `COT-0012-R1`. Links cortos `/c/COT-0012-R1-xxxxxxxxxx`.
+- Convertida (`actualizar_estados`): regex
+  `COT-0*([0-9]{1,9})(?:-R([0-9]{1,9}))?(?![0-9])` y cruce por número **y**
+  revisión: COT-0012 ≠ COT-0012-R1 ≠ R10.
+- Trigger `cotizacion_renglones_conserva_codigo`: al guardar un borrador,
+  un renglón a desarrollar que ya tiene código asignado no lo pierde.
+- Lista: por defecto oculta las Reemplazadas (casilla "Ver reemplazadas";
+  el filtro Estado → Reemplazada o buscar "COT-0012" trae todas), indicador
+  "R1" y "→ COT-0012-R1" debajo de la reemplazada. "Esperando respuesta",
+  `tasa_aprobacion`, `ultimos_precios` y el último precio de `ficha_cliente`
+  ignoran las Reemplazadas.
+- **Duplicar** (botón en cualquier estado): `/cotizaciones/nueva?duplicar=ID`
+  arma el formulario (`renglonesFormDe(…, { duplicar: true })` en
+  `cotizaciones/renglones-form.ts`) con renglones, cantidades, precios,
+  descuento, condiciones y fichas adjuntas; sin cliente ni contacto
+  (buscador abierto), sin muestras, envíos ni congelado; fecha hoy. Un
+  renglón a desarrollar que ya tenía código pasa como código. Número nuevo
+  recién al guardar; al elegir cliente se aplica su IVA (precios
+  convertidos). Al guardar, `nota_duplicada(nueva, origen)` deja
+  "Duplicada de COT-0012" en el historial (sin otro vínculo).
+
 ## Pedido para el Dragon
 
 **Un solo lugar: `src/lib/dragon/pedido.ts`.** `armarPedidoDragon(doc)` (qué
@@ -480,4 +528,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261216000010 · Catálogo de resortes rápido + `catalogo_resortes_json()` (aplicada 16/12/2026)
 - [x] 20261217000010 · Prospectos, fecha de entrega en el pedido, terminales con descripción, a desarrollar con solo observaciones (aplicada 15/12/2026)
 - [x] 20261218000010 · Fichas de producto: `datos_ficha`, fichas FIC-, envíos, links FIC, fichas adjuntas a la cotización, Ø vástago y cárter en a desarrollar (aplicada 16/12/2026)
+- [x] 20261219000010/011 · Revisiones COT-xxxx-R1 (Corregir, Reemplazada), Duplicar, Convertida por número + revisión (aplicadas 17/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

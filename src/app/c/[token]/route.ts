@@ -12,7 +12,7 @@ import { esLectorVistaPrevia, paginaVistaPrevia } from "@/lib/vista-previa";
  */
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const m = token.match(/^(COT|AST|FIC)-\d+-[A-Za-z0-9]{10}$/);
+  const m = token.match(/^(COT|AST|FIC)-\d+(?:-R\d+)?-[A-Za-z0-9]{10}$/);
   if (!m) return aviso("El link no es válido.", 404);
   const instructivo = m[1] === "AST";
   const ficha = m[1] === "FIC";

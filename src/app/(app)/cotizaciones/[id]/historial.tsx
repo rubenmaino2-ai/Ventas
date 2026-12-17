@@ -48,6 +48,9 @@ function valor(k: string, v: unknown): string {
 function resumen(e: EntradaHistorial): string {
   const d = e.despues ?? {};
   if (e.tabla === "cotizaciones" && e.accion === "alta") return "Creó la cotización";
+  if (e.accion === "corregida") return `Corrigió la cotización: la reemplaza ${valor("", d.reemplazada_por)}`;
+  if (e.accion === "correccion") return `Revisión que corrige a ${valor("", d.corrige)}`;
+  if (e.accion === "duplicada") return `Duplicada de ${valor("", d.duplicada_de)}`;
   if (e.tabla === "cotizacion_renglones") {
     const cod = (d.codigo_nv as string) ?? "";
     if (e.accion === "alta") return `Agregó renglón ${cod} · cant. ${valor("", d.cantidad)} · $ ${valor("", d.precio_unitario)}`;

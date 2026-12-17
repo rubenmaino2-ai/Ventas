@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Ban, CircleAlert, Lock } from "lucide-react";
+import { ArrowLeft, Ban, CircleAlert, History, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeError, obtenerSesion } from "@/lib/sesion";
 import { formatFechaHora } from "@/lib/fechas";
@@ -8,20 +8,17 @@ import {
   NOMBRE_CAMBIO,
   caracteristicasTexto,
   codigoMostrado,
-  descripcionDesarrollo,
   etiquetaCondicion,
   precioMostrado,
-  preciosConIva,
   type CondicionIva,
 } from "@/lib/cotizaciones";
 import { leerConfiguracion, leerDocumento, textosPrecios } from "../datos";
 import { topesFichaDe } from "@/lib/fichas";
-import type { FichaProducto } from "../renglon-desarrollo";
 import { AltasCotizacion, type AltaRenglon } from "./altas";
 import { EstadoBadge } from "../estado-badge";
 import { AccionesCotizacion } from "../acciones";
 import { CotizacionForm, type EstadoForm, type Prospecto } from "../cotizacion-form";
-import type { Terminal } from "../renglon-desarrollo";
+import { renglonesFormDe } from "../renglones-form";
 import { Historial, type EntradaHistorial } from "./historial";
 
 type Cabecera = {
@@ -59,33 +56,11 @@ type Cabecera = {
   motivo_anulacion: string | null;
   anulada_en: string | null;
   anulada_por: string | null;
+  revision: number;
+  id_corrige: string | null;
+  reemplazada_por: string | null;
+  reemplazada_en: string | null;
 };
-
-type Renglon = {
-  id_renglon: string;
-  id_producto: string | null;
-  codigo_nv: string | null;
-  a_desarrollar: boolean;
-  descripcion: string;
-  carrera: number | null;
-  largo: number | null;
-  fuerza_n: number | null;
-  id_terminal_carter: string | null;
-  terminal_carter: string | null;
-  id_terminal_vastago: string | null;
-  terminal_vastago: string | null;
-  id_producto_base: string | null;
-  codigo_base: string | null;
-  observaciones_tecnicas: string | null;
-  d_vastago: number | null;
-  adjuntar_ficha: boolean;
-  cantidad: number;
-  precio_unitario: number;
-  precio_final: number;
-};
-
-const num = (v: number | null) => (v === null ? null : Number(v));
-const txt = (v: number | null) => (v === null ? "" : formatNumero(v));
 
 const CANAL: Record<string, string> = { mail: "por mail", whatsapp: "por WhatsApp", manual: "(marcada a mano)" };
 
@@ -110,6 +85,18 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
   const c = cab as Cabecera;
   const historial = (hist ?? []) as EntradaHistorial[];
 
+  // Revisiones: a cuál corrige y cuál la reemplazó (COT-0012 ↔ COT-0012-R1).
+  const idsRev = [c.id_corrige, c.reemplazada_por].filter((x): x is string => !!x);
+  const { data: revs } = idsRev.length
+    ? await supabase.schema("ventas").from("cotizaciones").select("id_cotizacion, codigo").in("id_cotizacion", idsRev)
+    : { data: [] };
+  const codigoDe = (idX: string | null) =>
+    ((revs ?? []) as { id_cotizacion: string; codigo: string }[]).find((x) => x.id_cotizacion === idX)?.codigo ?? null;
+  const corrigeA = c.id_corrige ? { id: c.id_corrige, codigo: codigoDe(c.id_corrige) ?? "la anterior" } : null;
+  const reemplazadaPor = c.reemplazada_por
+    ? { id: c.reemplazada_por, codigo: codigoDe(c.reemplazada_por) ?? "otra revisión" }
+    : null;
+
   // Asistencia (AST-) desde la que se creó, si la hay.
   const idAsistencia = (c as { id_asistencia?: string | null }).id_asistencia ?? null;
   const { data: ast } = idAsistencia
@@ -129,6 +116,14 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
             <span className="rounded bg-hud-warn/15 px-2 py-0.5 text-xs font-bold text-hud-warn">PRUEBA</span>
           )}
         </h1>
+        {corrigeA && (
+          <p className="flex items-center gap-1.5 text-sm text-hud-cyan">
+            <History className="size-3.5" /> Corrige a{" "}
+            <Link href={`/cotizaciones/${corrigeA.id}`} className="font-mono underline">
+              {corrigeA.codigo}
+            </Link>
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">
           Preparó {c.preparo_nombre}
           {idAsistencia && ast && (
@@ -146,35 +141,13 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
 
   // Borrador: se edita.
   if (c.estado === "borrador") {
-    const [{ data: rs }, { config }, { data: terms }, { data: pro }] = await Promise.all([
-      supabase
-        .schema("ventas")
-        .from("cotizacion_renglones")
-        .select(
-          "id_renglon, id_producto, codigo_nv, a_desarrollar, descripcion, carrera, largo, fuerza_n, id_terminal_carter, terminal_carter, id_terminal_vastago, terminal_vastago, id_producto_base, codigo_base, observaciones_tecnicas, d_vastago, adjuntar_ficha, cantidad, precio_unitario, precio_final"
-        )
-        .eq("id_cotizacion", id)
-        .eq("activo", true)
-        .order("orden"),
+    const [renglones, { config }, { data: pro }] = await Promise.all([
+      renglonesFormDe(supabase, id, c.condicion_iva),
       leerConfiguracion(supabase),
-      supabase.schema("ventas").rpc("terminales"),
       c.id_prospecto && !c.id_cliente
         ? supabase.schema("ventas").from("prospectos").select("*").eq("id_prospecto", c.id_prospecto).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
-    const renglones = (rs ?? []) as Renglon[];
-    const terminales = (terms ?? []) as Terminal[];
-    const descT = (idT: string | null) => terminales.find((t) => t.id_terminal === idT)?.descripcion ?? null;
-    // Fichas de los códigos base (para marcar qué cambió).
-    const bases = new Map<string, FichaProducto>();
-    await Promise.all(
-      [...new Set(renglones.map((r) => r.id_producto_base).filter((x): x is string => !!x))].map(async (idBase) => {
-        const { data } = await supabase.schema("ventas").rpc("ficha_producto", { p_id_producto: idBase });
-        const f = ((data ?? []) as FichaProducto[])[0];
-        if (f) bases.set(idBase, f);
-      })
-    );
-    const conIva = preciosConIva(c.condicion_iva);
     const inicial: EstadoForm = {
       cliente: c.id_cliente ? { id: c.id_cliente, codigo: c.cliente_codigo ?? "", razon_social: c.cliente_razon_social } : null,
       prospecto: (pro as Prospecto | null) ?? null,
@@ -191,54 +164,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
       descuento_pct: formatNumero(c.descuento_pct),
       iva_pct: formatNumero(c.iva_pct),
       es_prueba: c.es_prueba,
-      renglones: renglones.map((r) => {
-        const comun = {
-          key: r.id_renglon,
-          id_renglon: r.id_renglon,
-          descripcion: r.descripcion,
-          carrera: num(r.carrera),
-          largo: num(r.largo),
-          fuerza_n: num(r.fuerza_n),
-          terminal_carter: r.terminal_carter,
-          terminal_vastago: r.terminal_vastago,
-          cantidad: formatNumero(r.cantidad),
-          precio: formatNumero(conIva ? r.precio_final : r.precio_unitario),
-          adjuntar_ficha: r.adjuntar_ficha,
-        };
-        if (!r.a_desarrollar) {
-          return { ...comun, a_desarrollar: false, id_producto: r.id_producto, codigo_nv: r.codigo_nv };
-        }
-        const auto = descripcionDesarrollo(
-          {
-            codigo_base: r.codigo_base,
-            carrera: num(r.carrera),
-            largo: num(r.largo),
-            fuerza_n: num(r.fuerza_n),
-            terminal_carter: r.terminal_carter,
-            terminal_carter_desc: descT(r.id_terminal_carter),
-            terminal_vastago: r.terminal_vastago,
-            terminal_vastago_desc: descT(r.id_terminal_vastago),
-          },
-          formatNumero
-        );
-        return {
-          ...comun,
-          a_desarrollar: true,
-          id_producto: null,
-          codigo_nv: null,
-          desc_auto: auto === r.descripcion,
-          dev: {
-            base: r.id_producto_base ? (bases.get(r.id_producto_base) ?? null) : null,
-            carrera: txt(r.carrera),
-            largo: txt(r.largo),
-            fuerza: txt(r.fuerza_n),
-            id_tc: r.id_terminal_carter,
-            id_tv: r.id_terminal_vastago,
-            obs_tec: r.observaciones_tecnicas ?? "",
-            dv: r.d_vastago === null ? "" : String(Number(r.d_vastago)),
-          },
-        };
-      }),
+      renglones,
     };
     return (
       <div className="space-y-4">
@@ -250,6 +176,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
           id={c.id_cotizacion}
           codigo={c.codigo}
           esPrueba={c.es_prueba}
+          idCorrige={c.id_corrige}
           noCotizables={config?.clientes_no_cotizables ?? []}
           topes={topesFichaDe(config)}
         />
@@ -278,6 +205,24 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
     <div className="space-y-4">
       {encabezado}
 
+      {reemplazadaPor && (
+        <section className="flex items-start gap-3 rounded-md border border-hud-line-strong bg-white/5 p-4 text-sm">
+          <History className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+          <div>
+            <p className="font-bold">
+              Reemplazada por{" "}
+              <Link href={`/cotizaciones/${reemplazadaPor.id}`} className="font-mono text-hud-cyan underline">
+                {reemplazadaPor.codigo}
+              </Link>
+            </p>
+            <p className="text-muted-foreground">
+              {c.reemplazada_en ? `${formatFechaHora(c.reemplazada_en)}. ` : ""}
+              Lo que se le envió al cliente no cambia: el PDF y los links muestran esta versión.
+            </p>
+          </div>
+        </section>
+      )}
+
       {c.estado === "anulada" && (
         <section className="flex items-start gap-3 rounded-md border border-hud-bad/40 bg-hud-bad/10 p-4 text-sm">
           <Ban className="mt-0.5 size-5 shrink-0 text-hud-bad" />
@@ -302,6 +247,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
           id={c.id_cotizacion}
           codigo={c.codigo}
           estado={doc.estado}
+          idCorrige={c.id_corrige}
           contactoEmail={doc.contacto_email}
           esPrueba={c.es_prueba}
           plazoDias={doc.plazo_entrega_dias}

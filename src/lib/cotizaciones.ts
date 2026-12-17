@@ -14,7 +14,8 @@ export type EstadoCotizacion =
   | "vencida"
   | "pedido_generado"
   | "convertida"
-  | "anulada";
+  | "anulada"
+  | "reemplazada";
 
 export const ESTADOS: { valor: EstadoCotizacion; etiqueta: string; clase: string }[] = [
   { valor: "borrador", etiqueta: "Borrador", clase: "bg-white/10 text-foreground" },
@@ -30,6 +31,7 @@ export const ESTADOS: { valor: EstadoCotizacion; etiqueta: string; clase: string
   { valor: "pedido_generado", etiqueta: "Pedido generado", clase: "bg-hud-blue/20 text-hud-blue" },
   { valor: "convertida", etiqueta: "Convertida", clase: "bg-hud-ok text-hud-bg" },
   { valor: "anulada", etiqueta: "Anulada", clase: "bg-white/5 text-muted-foreground line-through" },
+  { valor: "reemplazada", etiqueta: "Reemplazada", clase: "bg-white/5 text-muted-foreground" },
 ];
 
 export function estadoInfo(estado: string) {
@@ -186,6 +188,10 @@ export type DocumentoCotizacion = {
   id_cotizacion: string;
   codigo: string;
   numero: number;
+  /** 0 = original; 1, 2… = revisión (COT-0012-R1). Las viejas no lo traen. */
+  revision?: number;
+  /** Código de la cotización que esta revisión corrige ("COT-0012"). */
+  corrige?: string | null;
   estado: EstadoCotizacion;
   congelada: boolean;
   congelado_en?: string;

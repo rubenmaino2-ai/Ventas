@@ -184,6 +184,8 @@ export function CotizacionForm({
   noCotizables = [],
   prospectoSugerido = null,
   idFicha,
+  duplicadaDe,
+  idCorrige,
   topes = TOPES_FICHA_DEFECTO,
 }: {
   inicial: EstadoForm;
@@ -201,6 +203,10 @@ export function CotizacionForm({
   prospectoSugerido?: Partial<Prospecto> | null;
   /** Ficha (FIC-) desde la que se crea: se vinculan las dos al guardar. */
   idFicha?: string | null;
+  /** Cotización nueva duplicada de otra: al guardar queda la nota en el historial. */
+  duplicadaDe?: string | null;
+  /** Revisión (COT-0012-R1): al eliminarla, la original vuelve a su estado y se abre. */
+  idCorrige?: string | null;
   /** Topes de fuerza por vástago (Configuración), para la ficha de los renglones a desarrollar. */
   topes?: TopesFicha;
 }) {
@@ -691,6 +697,7 @@ export function CotizacionForm({
       id_cotizacion: id ?? null,
       id_asistencia: id ? null : (idAsistencia ?? null),
       id_ficha: id ? null : (idFicha ?? null),
+      duplicada_de: id ? null : (duplicadaDe ?? null),
       id_cliente: f.cliente?.id ?? null,
       id_prospecto: f.cliente ? null : (f.prospecto?.id_prospecto ?? null),
       condicion_iva: f.condicion_iva,
@@ -1408,6 +1415,7 @@ export function CotizacionForm({
             esPrueba={esPrueba}
             bloqueado={pendiente}
             antesDe={async () => (sucio ? guardar() : true)}
+            idCorrige={idCorrige ?? null}
           />
         )}
       </div>

@@ -383,6 +383,7 @@ export function CotizacionPDF({
         {/* Cierre */}
         <View style={s.cierre} wrap={false}>
           <Text style={s.cierreTexto}>
+            {doc.corrige ? `Esta cotización reemplaza a la ${doc.corrige}.\n` : ""}
             Quedamos a la espera de su confirmación. ¡Muchas gracias!
           </Text>
           <Text style={s.lema}>Ingeniería en elevación para vehículos y más.</Text>

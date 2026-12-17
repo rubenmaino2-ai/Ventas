@@ -17,6 +17,7 @@ import {
   type RenglonForm,
 } from "../cotizacion-form";
 import type { FichaProducto, Terminal } from "../renglon-desarrollo";
+import { renglonesFormDe } from "../renglones-form";
 
 /** Renglón que arma ventas.asistencia_para_cotizacion(). */
 type RenglonAsistencia = {
@@ -62,9 +63,9 @@ type DesdeFicha = Omit<DesdeAsistencia, "id_asistencia" | "cantidad"> & { id_fic
 export default async function NuevaCotizacionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ asistencia?: string; prospecto?: string; ficha?: string }>;
+  searchParams: Promise<{ asistencia?: string; prospecto?: string; ficha?: string; duplicar?: string }>;
 }) {
-  const { asistencia, prospecto: idProspecto, ficha } = await searchParams;
+  const { asistencia, prospecto: idProspecto, ficha, duplicar } = await searchParams;
   const supabase = await createClient();
   const { config, error } = await leerConfiguracion(supabase);
 
@@ -275,6 +276,84 @@ export default async function NuevaCotizacionPage({
   const textos = textosPrecios(config);
 
   const hoy = claveDiaActual();
+
+  // Duplicar: copia renglones, cantidades, precios, descuento, condiciones y
+  // fichas adjuntas. El cliente y el contacto se eligen de nuevo (al elegirlo
+  // se aplica su condición de IVA y los precios se convierten). Sin muestras,
+  // envíos ni copia congelada; fechas desde hoy.
+  if (duplicar && !asistencia && !ficha) {
+    const { data: o, error: errO } = await supabase
+      .schema("ventas")
+      .from("cotizaciones")
+      .select("codigo, condicion_iva, validez_dias, plazo_entrega_dias, forma_pago, texto_precios, observaciones, descuento_pct, iva_pct, es_prueba")
+      .eq("id_cotizacion", duplicar)
+      .eq("activo", true)
+      .maybeSingle();
+    if (errO || !o) {
+      return (
+        <p className="flex items-start gap-2 text-sm text-destructive">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" />
+          {errO ? mensajeError(errO) : "La cotización a duplicar no existe."}
+        </p>
+      );
+    }
+    const orig = o as {
+      codigo: string;
+      condicion_iva: EstadoForm["condicion_iva"];
+      validez_dias: number;
+      plazo_entrega_dias: number;
+      forma_pago: string;
+      texto_precios: string;
+      observaciones: string | null;
+      descuento_pct: number;
+      iva_pct: number;
+      es_prueba: boolean;
+    };
+    const dup: EstadoForm = {
+      cliente: null,
+      prospecto: null,
+      condicion_iva: orig.condicion_iva,
+      atencion: "",
+      contacto_email: "",
+      contacto_telefono: "",
+      fecha: hoy,
+      validez_dias: String(orig.validez_dias),
+      plazo_entrega_dias: String(orig.plazo_entrega_dias),
+      forma_pago: orig.forma_pago,
+      texto_precios: orig.texto_precios,
+      observaciones: orig.observaciones ?? "",
+      descuento_pct: formatNumero(Number(orig.descuento_pct)),
+      iva_pct: formatNumero(Number(orig.iva_pct)),
+      es_prueba: orig.es_prueba,
+      renglones: await renglonesFormDe(supabase, duplicar, orig.condicion_iva, { duplicar: true }),
+    };
+    return (
+      <div className="space-y-4">
+        <div>
+          <Link href="/cotizaciones" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="size-4" /> Cotizaciones
+          </Link>
+          <h1 className="mt-1 text-2xl font-bold">Nueva cotización</h1>
+          <p className="text-sm text-muted-foreground">El número COT-xxxx se asigna al crearla.</p>
+          <p className="mt-1 text-sm text-hud-cyan">
+            Duplicada de{" "}
+            <Link href={`/cotizaciones/${duplicar}`} className="font-mono underline">
+              {orig.codigo}
+            </Link>
+            . Elegí el cliente: al elegirlo se aplica su situación fiscal (IVA) y los precios se convierten.
+          </p>
+        </div>
+        <CotizacionForm
+          inicial={dup}
+          textos={textos}
+          duplicadaDe={duplicar}
+          topes={topesFichaDe(config)}
+          noCotizables={config.clientes_no_cotizables ?? []}
+        />
+      </div>
+    );
+  }
+
   const inicial: EstadoForm = {
     cliente: null,
     prospecto,
