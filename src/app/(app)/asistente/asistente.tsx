@@ -116,7 +116,12 @@ export function Asistente({
   const [stv, setStv] = useState("8");
 
   const [resp, setResp] = useState("");
-  const [leido, setLeido] = useState<{ texto: string; plancha: string | null; marco: string | null } | null>(null);
+  const [leido, setLeido] = useState<{
+    texto: string;
+    plancha: string | null;
+    marco: string | null;
+    nros?: { plancha: string; marco: string };
+  } | null>(null);
 
   // Cálculo: sale de los valores del formulario (y del resorte de stock probado).
   const calc = useMemo(() => calcular(v, cat, topes, stockFila), [v, cat, topes, stockFila]);
@@ -244,7 +249,7 @@ export function Asistente({
       n.peso = r.peso;
     } else if (r.ancho !== null) {
       // Sin peso: por partes, con el ancho; plancha y marco se cargan a mano
-      // con las respuestas 7 y 8.
+      // con las respuestas 6.2 y 6.3 (7 y 8 en la hoja vieja).
       n.modo = "material";
       n.ancho = r.ancho;
       for (const k of ["esp", "pared", "ca", "cb"] as CampoId[]) poner(k, null);
@@ -268,6 +273,7 @@ export function Asistente({
       texto: `Cargado: ${r.ok.join(", ")}.${r.no.length ? " Falta o no se entiende: " + r.no.join(", ") + ". Quedó vacío y marcado." : ""} Revisalo en Calcular.`,
       plancha: r.plancha,
       marco: r.marco,
+      nros: r.nros,
     });
     setTab("calculo");
     window.scrollTo(0, 0);
@@ -483,12 +489,12 @@ export function Asistente({
               <p>{leido.texto}</p>
               {leido.plancha && (
                 <p>
-                  <b>7 (plancha):</b> {leido.plancha}
+                  <b>{leido.nros?.plancha ?? "6.2"} (plancha):</b> {leido.plancha}
                 </p>
               )}
               {leido.marco && (
                 <p>
-                  <b>8 (marco):</b> {leido.marco}
+                  <b>{leido.nros?.marco ?? "6.3"} (marco):</b> {leido.marco}
                 </p>
               )}
             </div>

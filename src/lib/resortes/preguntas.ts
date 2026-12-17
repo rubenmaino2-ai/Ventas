@@ -1,23 +1,36 @@
 /**
  * Hoja ilustrada de preguntas para el cliente (preguntas.js del prototipo):
- * 8 preguntas numeradas y 2 fotos. Es igual para todos los clientes: sale en
+ * preguntas 1 a 5, la 6 ("solo si no pudiste pesarla") con 6.1 a 6.3, y al
+ * final las 2 fotos. Es igual para todos los clientes: sale en
  * la pestaña "Preguntas al cliente" y como PDF en el link fijo
  * https://ventas.resortesnv.com.ar/c/medidas.
  *
- * leerRespuestas() lee lo que contestó el cliente con LOS MISMOS números.
+ * leerRespuestas() lee lo que contestó el cliente con LOS MISMOS números, y
+ * también las respuestas a la hoja vieja (6, 7 y 8 sueltas).
  */
 import type { Dibujo, Forma, Clase } from "./dibujo";
 import type { Contacto, Rico } from "./textos";
 import type { Tipo } from "./motor";
 
-export type Pregunta = { n: number; titulo: string; parrafos: Rico[]; respuesta: string; figura: Dibujo };
+export type Pregunta = {
+  /** Número que se ve: 1…5, o "6.1"…"6.3" en las de la 6. */
+  n: number | string;
+  titulo: string;
+  parrafos: Rico[];
+  /** Aclaración en letra chica, debajo de los párrafos. */
+  aclaracion?: Rico;
+  respuesta: string;
+  figura: Dibujo;
+};
 
 export type HojaPreguntas = {
   titulo: string;
   resumen: string;
   medir: { titulo: string; intro: Rico; preguntas: Pregunta[] };
-  fotos: { titulo: string; parrafos: Rico[]; figura: Dibujo };
-  sinPeso: { titulo: string; intro: Rico; preguntas: Pregunta[] };
+  /** Pregunta 6, con sus subpreguntas 6.1 a 6.3 (con sangría). */
+  sinPeso: { n: number; titulo: string; intro: Rico; preguntas: Pregunta[] };
+  /** Va al final de todo, después de la 6.3. */
+  fotos: { titulo: string; parrafos: Rico[]; figuras: Dibujo[] };
   pie: Rico[];
 };
 
@@ -80,9 +93,18 @@ const MARCO = S(290, "Medida del caño, espesor de pared y travesaños", [
   R(60, 70, 130, 130, "ma"), R(78, 88, 94, 94, "hu"), D(60, 50, 190, 50), T(125, 36, "¿mm?"), D(38, 70, 38, 200), T(125, 142, "Caño"), L(172, 135, 172, 228, "re"), L(190, 135, 190, 228, "re"), L(150, 222, 172, 222, "ct"), L(190, 222, 212, 222, "ct"), T(181, 256, "Pared, en mm"),
   R(310, 70, 130, 130, "ma"), R(324, 84, 102, 44, "hu"), R(324, 142, 102, 44, "hu"), L(375, 135, 375, 228, "re"), T(375, 256, "Travesaño"),
 ]);
-const FOTOS = S(190, "Dos fotos de costado: con la tapa cerrada y con la tapa abierta", [
-  [30, 260].map((x) => R(x, 6, 190, 136, "mr", 8)),
-  R(65, 78, 120, 40), L(65, 75, 185, 75, "ta"), B(65, 75), R(295, 88, 120, 34), L(295, 85, 295, 24, "ta"), B(295, 85), T(125, 172, "Cerrada", "middle", "ch"), T(355, 172, "Abierta", "middle", "ch"),
+const MARCOS = [30, 260].map((x) => R(x, 6, 190, 136, "mr", 8));
+const FOTOS_CAJON = S(222, "Cajón, tipo B o D: fotos de costado con la tapa cerrada y abierta", [
+  MARCOS,
+  R(65, 78, 120, 40), L(65, 75, 185, 75, "ta"), B(65, 75), R(295, 88, 120, 34), L(295, 85, 295, 24, "ta"), B(295, 85), T(125, 172, "cerrado", "middle", "ch"), T(355, 172, "abierto", "middle", "ch"),
+  T(240, 210, "Cajón (B o D)", "middle", "tg"),
+]);
+// Puerta que cuelga: el mueble a la izquierda y la tapa colgando de la bisagra
+// de arriba (cerrada, vertical) o levantada (abierta, horizontal).
+const FOTOS_PUERTA = S(222, "Puerta que cuelga, tipo A: fotos de costado con la tapa cerrada y abierta", [
+  MARCOS,
+  R(68, 30, 50, 100), L(121, 30, 121, 130, "ta"), B(121, 30), R(298, 30, 50, 100), L(351, 30, 441, 30, "ta"), B(351, 30), T(125, 172, "cerrada", "middle", "ch"), T(355, 172, "abierta", "middle", "ch"),
+  T(240, 210, "Puerta que cuelga (A)", "middle", "tg"),
 ]);
 
 const RAYA = "______________";
@@ -115,18 +137,16 @@ export function hojaPreguntas(contacto: Contacto): HojaPreguntas {
           titulo: "¿Cuánto pesa?",
           parrafos: [
             "Es el peso de la **tapa completa**, con todo lo que lleva puesto: vidrio, cerradura, manijas.",
-            "Si no la podés pesar, contestá las preguntas 6, 7 y 8.",
+            "Si no la podés pesar, completá la pregunta 6.",
           ],
           respuesta: `Respuesta: ${RAYA} kg`,
           figura: PESO,
         },
         {
           n: 4,
-          titulo: "¿Cuánto lugar hay adentro?",
-          parrafos: [
-            "Medí **por dentro**, desde la bisagra hacia abajo, hasta el fondo.",
-            "Si tu tapa es la del **dibujo A** (puerta que cuelga), salteá esta pregunta.",
-          ],
+          titulo: "Solo si es un cajón (tipo de apertura B o D): ¿cuánto lugar hay adentro?",
+          parrafos: [],
+          aclaracion: "Profundidad desde la bisagra hasta el fondo.",
           respuesta: `Respuesta: ${RAYA} cm`,
           figura: PROF,
         },
@@ -139,35 +159,27 @@ export function hojaPreguntas(contacto: Contacto): HojaPreguntas {
         },
       ],
     },
-    fotos: {
-      titulo: "Y mandanos dos fotos",
-      parrafos: [
-        "**De costado, cerrada.** Que se vean toda la tapa y la bisagra.",
-        "**De costado, abierta** hasta donde querés que quede.",
-        "Si ya tenía un resorte, sacale una foto al código.",
-      ],
-      figura: FOTOS,
-    },
     sinPeso: {
+      n: 6,
       titulo: "Solo si no pudiste pesarla",
       intro: "Con estos datos calculamos el peso. Si contestaste la 3, no hace falta.",
       preguntas: [
         {
-          n: 6,
+          n: "6.1",
           titulo: "¿Qué ancho tiene?",
           parrafos: ["Medilo en el mismo sentido en que van las bisagras."],
           respuesta: `Respuesta: ${RAYA} cm`,
           figura: ANCHO,
         },
         {
-          n: 7,
+          n: "6.2",
           titulo: "¿Cómo es la plancha?",
           parrafos: ["Decinos el **material** (chapa, aluminio, madera), el **espesor** y si va de un lado o de los dos."],
           respuesta: `Respuesta: ${RAYA}${RAYA}`,
           figura: PLANCHA,
         },
         {
-          n: 8,
+          n: "6.3",
           titulo: "¿Tiene marco de caño?",
           parrafos: [
             "Decinos la **medida** del caño (por ejemplo 30 x 30), el **espesor de la pared** y cuántos **travesaños** tiene en el medio.",
@@ -177,6 +189,15 @@ export function hojaPreguntas(contacto: Contacto): HojaPreguntas {
           figura: MARCO,
         },
       ],
+    },
+    fotos: {
+      titulo: "Y mandanos dos fotos",
+      parrafos: [
+        "**De costado, cerrada.** Que se vean toda la tapa y la bisagra.",
+        "**De costado, abierta** hasta donde querés que quede.",
+        "Si ya tenía un resorte, sacale una foto al código.",
+      ],
+      figuras: [FOTOS_CAJON, FOTOS_PUERTA],
     },
     pie: [
       "**¿Dudas para medir? Mandanos una foto y te ayudamos.**",
@@ -197,9 +218,11 @@ export type Respuestas = {
   prof: string | null;
   frio: "si" | "no" | null;
   tfrio: string | null;
-  /** Texto de las respuestas 7 y 8 (plancha y marco), para cargarlas a mano. */
+  /** Texto de plancha y marco (6.2 y 6.3; 7 y 8 en la hoja vieja), para cargarlos a mano. */
   plancha: string | null;
   marco: string | null;
+  /** Números de ancho, plancha y marco según la hoja que contestó: nueva (6.1, 6.2, 6.3) o vieja (6, 7, 8). */
+  nros: { ancho: string; plancha: string; marco: string };
   ok: string[];
   no: string[];
   /** Hubo al menos una respuesta numerada. */
@@ -207,19 +230,46 @@ export type Respuestas = {
 };
 
 /**
- * Lee las respuestas pegadas ("1) B", "2: 100", "3 - 30 kg"…). Mismos
- * números que la hoja. Lo que no contestó queda en null (vacío y marcado).
+ * Lee las respuestas pegadas ("1) B", "2: 100", "3 - 30 kg", "6.1) 80"…).
+ * Mismos números que la hoja. Lo que no contestó queda en null (vacío y
+ * marcado).
+ *
+ * Hoja nueva: 6.1 ancho, 6.2 plancha, 6.3 marco ("6.1", "6,1", "6-1", "6.1)"…).
+ * Hoja vieja: 6 ancho, 7 plancha, 8 marco. Si aparece alguna 6.x se toma la
+ * numeración nueva; si no, la vieja.
  */
 export function leerRespuestas(texto: string): Respuestas {
   const r: Record<number, string> = {};
+  const sub: Record<number, string> = {};
+  const limpiar = (t: string) => {
+    const i = t.lastIndexOf(":");
+    return (i >= 0 ? t.slice(i + 1) : t).trim();
+  };
   for (const l of texto.split("\n")) {
+    // 6.1 / 6,1 / 6-1 / 6 . 1: el dígito de la subpregunta tiene que terminar
+    // ahí (así "6. 1,20" o "6-100" de la hoja vieja no se toman como 6.1).
+    const s6 = l.match(/^\s*6\s*[.,\-]\s*([123])(?!\d|[.,]\d)\s*[).:\-]?\s*(.*)$/);
+    if (s6) {
+      const t = limpiar(s6[2]);
+      if (t) sub[+s6[1]] = t;
+      continue;
+    }
     const m = l.match(/^\s*(\d{1,2})\s*[).:\-]\s*(.*)$/);
     if (!m) continue;
-    let t = m[2];
-    const i = t.lastIndexOf(":");
-    if (i >= 0) t = t.slice(i + 1);
-    if (t.trim()) r[+m[1]] = t.trim();
+    const t = limpiar(m[2]);
+    if (t) r[+m[1]] = t;
   }
+  const nueva = Object.keys(sub).length > 0;
+  if (nueva) {
+    // Hoja nueva: la 6 es solo el título; 6.1 a 6.3 van donde iban 6, 7 y 8.
+    delete r[6];
+    delete r[7];
+    delete r[8];
+    if (sub[1] !== undefined) r[6] = sub[1];
+    if (sub[2] !== undefined) r[7] = sub[2];
+    if (sub[3] !== undefined) r[8] = sub[3];
+  }
+  const nros = nueva ? { ancho: "6.1", plancha: "6.2", marco: "6.3" } : { ancho: "6", plancha: "7", marco: "8" };
   const algo = Object.keys(r).length > 0;
   const nu = (k: number) => {
     const m = (r[k] || "").replace(",", ".").match(/\d+(\.\d+)?/);
@@ -244,8 +294,8 @@ export function leerRespuestas(texto: string): Respuestas {
   const ancho = peso === null ? nu(6) : null;
   if (peso !== null) ok.push("peso (3)");
   else if (ancho !== null) {
-    ok.push("ancho (6)");
-    no.push("peso: cargá plancha y marco con las respuestas 7 y 8");
+    ok.push(`ancho (${nros.ancho})`);
+    no.push(`peso: cargá plancha y marco con las respuestas ${nros.plancha} y ${nros.marco}`);
   } else no.push("peso (3)");
   let prof: string | null = null;
   if (tipo !== "porton") {
@@ -266,5 +316,5 @@ export function leerRespuestas(texto: string): Respuestas {
       ok.push("frío (5)");
     } else no.push("a cuántos grados (5)");
   } else no.push("frío (5)");
-  return { tipo, largo, peso, ancho, prof, frio, tfrio, plancha: r[7] ?? null, marco: r[8] ?? null, ok, no, algo };
+  return { tipo, largo, peso, ancho, prof, frio, tfrio, plancha: r[7] ?? null, marco: r[8] ?? null, nros, ok, no, algo };
 }

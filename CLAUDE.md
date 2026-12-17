@@ -300,7 +300,9 @@ Instructivo, `?editar=ID` si no se envió, `?duplicar=ID`, detalle `[id]`).
   cambiar fórmulas): `motor.ts` (cálculo), `dibujo.ts` (dibujos como lista de
   formas: los pinta `components/resortes/dibujo-svg.tsx` en pantalla y
   `lib/pdf/hoja-cliente.tsx` en el PDF), `textos.ts` (instructivo, mensajes de
-  WhatsApp), `preguntas.ts` (hoja de medidas + lector de respuestas),
+  WhatsApp), `preguntas.ts` (hoja de medidas: preguntas 1 a 5, la 6 "solo si no pudiste
+  pesarla" con 6.1 ancho / 6.2 plancha / 6.3 marco, fotos al final; el lector
+  entiende 6.1, 6,1, 6-1… y también la hoja vieja con 6, 7 y 8 sueltas),
   `calculo.ts` (lo que hacía la pantalla: leer el formulario, opciones,
   avisos, medidas, resumen). Reglas: fuerza del catálogo comprimido 10 mm,
   largo entre centros, abierta = estirado, < −20 °C no sugiere nada.

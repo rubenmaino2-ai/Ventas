@@ -52,9 +52,13 @@ const P = ({ t }: { t: Rico }) => (
   </p>
 );
 
-function Numero({ n }: { n: number }) {
+function Numero({ n }: { n: number | string }) {
+  // "6.1" va en una pastilla un poco más ancha que el círculo.
+  const largo = String(n).includes(".");
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border-2 border-[#121411] bg-[#92C842] text-base font-bold">
+    <span
+      className={`flex h-8 ${largo ? "w-11 text-sm" : "w-8 text-base"} shrink-0 items-center justify-center rounded-full border-2 border-[#121411] bg-[#92C842] font-bold`}
+    >
       {n}
     </span>
   );
@@ -141,9 +145,9 @@ export function HojaInstructivo({ ins }: { ins: Instructivo }) {
   );
 }
 
-function PreguntaVista({ p }: { p: Pregunta }) {
+function PreguntaVista({ p, sub }: { p: Pregunta; sub?: boolean }) {
   return (
-    <li className="flex gap-3 border-t border-[#d7dbd2] py-3">
+    <li className={`flex gap-3 border-t border-[#d7dbd2] py-3 ${sub ? "ml-6 sm:ml-11" : ""}`}>
       <Numero n={p.n} />
       <div className="grid min-w-0 flex-1 items-center gap-4 sm:grid-cols-2">
         <div>
@@ -151,6 +155,11 @@ function PreguntaVista({ p }: { p: Pregunta }) {
           {p.parrafos.map((t, j) => (
             <P key={j} t={t} />
           ))}
+          {p.aclaracion && (
+            <p className="mb-2 text-sm text-[#555b52]">
+              <Texto t={p.aclaracion} />
+            </p>
+          )}
           <p className="font-bold">{p.respuesta}</p>
         </div>
         <DibujoSvg dibujo={p.figura} paleta={PALETA_PAPEL} />
@@ -160,6 +169,7 @@ function PreguntaVista({ p }: { p: Pregunta }) {
 }
 
 export function HojaPreguntasVista({ hoja }: { hoja: HojaPreguntas }) {
+  const seis = hoja.sinPeso;
   return (
     <Papel titulo={hoja.titulo} resumen={hoja.resumen}>
       <Seccion titulo={hoja.medir.titulo}>
@@ -168,26 +178,29 @@ export function HojaPreguntasVista({ hoja }: { hoja: HojaPreguntas }) {
           {hoja.medir.preguntas.map((p) => (
             <PreguntaVista key={p.n} p={p} />
           ))}
-        </ol>
-      </Seccion>
-      <Seccion titulo={hoja.fotos.titulo}>
-        <div className="grid items-center gap-4 sm:grid-cols-2">
-          <div>
-            {hoja.fotos.parrafos.map((p, i) => (
-              <P key={i} t={p} />
-            ))}
-          </div>
-          <DibujoSvg dibujo={hoja.fotos.figura} paleta={PALETA_PAPEL} />
-        </div>
-      </Seccion>
-      <Seccion titulo={hoja.sinPeso.titulo}>
-        <P t={hoja.sinPeso.intro} />
-        <ol>
-          {hoja.sinPeso.preguntas.map((p) => (
-            <PreguntaVista key={p.n} p={p} />
+          <li className="flex gap-3 border-t border-[#d7dbd2] py-3">
+            <Numero n={seis.n} />
+            <div className="min-w-0 flex-1">
+              <h4 className="mb-1 text-lg font-bold">{seis.titulo}</h4>
+              <P t={seis.intro} />
+            </div>
+          </li>
+          {seis.preguntas.map((p) => (
+            <PreguntaVista key={p.n} p={p} sub />
           ))}
         </ol>
       </Seccion>
+      <section className="border-t border-[#d7dbd2] pt-3">
+        <h3 className="mb-2 text-xl font-bold">{hoja.fotos.titulo}</h3>
+        {hoja.fotos.parrafos.map((p, i) => (
+          <P key={i} t={p} />
+        ))}
+        <div className="mt-2 grid gap-4 sm:grid-cols-2">
+          {hoja.fotos.figuras.map((f, i) => (
+            <DibujoSvg key={i} dibujo={f} paleta={PALETA_PAPEL} />
+          ))}
+        </div>
+      </section>
       <footer className="border-t border-[#d7dbd2] pt-3 text-sm">
         {hoja.pie.map((p, i) => (
           <P key={i} t={p} />

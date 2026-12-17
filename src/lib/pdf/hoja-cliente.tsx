@@ -234,10 +234,12 @@ export function PieHoja({ empresa }: { empresa: EmpresaPdf }) {
 }
 
 /** Número redondo de un paso o pregunta. */
-export function NumeroPdf({ n }: { n: number }) {
+export function NumeroPdf({ n }: { n: number | string }) {
+  // "6.1" no entra en el círculo: va en una pastilla un poco más ancha.
+  const largo = String(n).includes(".");
   return (
-    <View style={h.num}>
-      <Text style={h.numTexto}>{n}</Text>
+    <View style={largo ? [h.num, { width: 30 }] : h.num}>
+      <Text style={largo ? [h.numTexto, { fontSize: 9.5 }] : h.numTexto}>{n}</Text>
     </View>
   );
 }
