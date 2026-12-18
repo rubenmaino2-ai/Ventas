@@ -1,5 +1,8 @@
 /** Tipos de "Pedidos recibidos" (lo que devuelve ventas.pedido_recibido_detalle). */
 
+/** Bucket privado de Storage con los archivos de cada pedido. */
+export const BUCKET_PEDIDOS = "pedidos-recibidos";
+
 export type EstadoPedido =
   | "leyendo"
   | "error_lectura"
@@ -83,6 +86,7 @@ export type PedidoRecibido = {
   motivo_descarte: string | null;
   descartado_nombre: string | null;
   descartado_en: string | null;
+  actualizado_en: string;
 };
 
 export type ProductoRenglon = {

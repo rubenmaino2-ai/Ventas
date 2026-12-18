@@ -6,7 +6,7 @@ import * as XLSX from "xlsx";
  * Corre solo en el servidor.
  */
 
-export const BUCKET_PEDIDOS = "pedidos-recibidos";
+export { BUCKET_PEDIDOS } from "./tipos";
 
 export type TipoArchivo = "chat" | "texto" | "pdf" | "imagen" | "planilla" | "zip" | "otro";
 
