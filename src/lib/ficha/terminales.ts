@@ -8,11 +8,12 @@
  * Un terminal que no está acá no tiene dibujo: su ficha no se puede armar.
  */
 
-export type FormaTerminal = "s" | "f" | "p" | "q" | "o" | "k" | "g" | "i";
+export type FormaTerminal = "s" | "f" | "p" | "q" | "o" | "k" | "g" | "i" | "e";
 export type Terminal = { n: string; c: number; d: string; t: FormaTerminal; p?: number; r: string[] };
 
 export const TERMINALES: Record<string, Terminal> = {
   "5R": { n: "Rótula fija", c: 20, d: "Perno M8x1,25 x 16, con tuerca", t: "f", p: 16, r: ["RM8"] },
+  "19": { n: "Rótula esférica Ø 19", c: 25, d: "Perno M8x1,25 x 18, con tuerca", t: "e", p: 18, r: ["RM8"] },
   "4R": { n: "Rótula plástica", c: 18, d: "Sin perno", t: "q", r: ["RM8"] },
   "20": { n: "Rótula plástica", c: 18, d: "Perno M8x1,25 x 16, con tuerca", t: "q", p: 16, r: ["RM8"] },
   "01": { n: "Ojal", c: 30, d: "Agujero Ø 8, espesor 5", t: "o", r: ["RM8"] },
@@ -38,6 +39,7 @@ export const VIS: Record<string, [number, number, number]> = {
   o: [3.4, 10.6, 5],
   k: [3.4, 5.6, 5],
   g: [3.4, 4.5, 5.5],
+  e: [2.9, 7.75, 11.5],
 };
 
 const hueco = `<circle r="4.5" fill="#f2f4f0" stroke="#6d746a" stroke-width=".25"/><circle r="4" fill="#fff" stroke="#4c524a" stroke-width=".35"/>`;
@@ -81,13 +83,18 @@ export const forma: Record<string, string> = {
   k: cil(8.2, 20) + pz("M-6-6.7H7.8L9-5.9V5.9L7.8 6.7H-6L-7.7 5V-5Z", "ne") + hueco,
   kc: cil(8.2, 20) + pz("M-7.2-2.5H8.6V2.5H-7.2L-7.7 2V-2Z", "ac") + oculto(2.5),
   g: pz("M8-7L10-6H17.2L18-5.2V5.2L17.2 6H10L8 7Z", "va") + pz("M-5.8-8H6L9-5.8V5.8L6 8H-5.8L-9 4.8V-4.8Z", "ne") + hueco,
+  e:
+    cil(8.6, 25, "ac") +
+    `<rect x="9.9" y="-6.6" width="1.5" height="13.2" rx=".5" fill="#1c1f1b"/>` +
+    pz("M-7.1 6.3A9.5 9.5 0 1 1 7.1 6.3Z", "ac") +
+    `<circle r="6.5" fill="none" stroke="#c3c9c0" stroke-width=".4" stroke-dasharray="1.3 .9"/>`,
   gc: cil(8.2, 18) + pz("M-6.5-6.2H9V6.2H-6.5L-9 5V-5Z", "va") + oculto(6.2),
 };
 
 /** Terminal k dibujado en (x, y), escala s, d = 1 (cárter) o −1 (vástago, espejado). */
 export const ter = (k: string, x: number, y: number, s: number, d: number) => {
   const q = TERMINALES[k];
-  return `<g transform="translate(${x} ${y}) scale(${s * d} ${s})">${!q.p ? "" : q.t == "i" ? `<g transform="rotate(14)">${perno(q.p, 6.6)}</g>` : perno(q.p, q.t == "q" ? 6.2 : 4)}${forma[q.t]}</g>`;
+  return `<g transform="translate(${x} ${y}) scale(${s * d} ${s})">${!q.p ? "" : q.t == "i" ? `<g transform="rotate(14)">${perno(q.p, 6.6)}</g>` : perno(q.p, q.t == "q" ? 6.2 : q.t == "e" ? 6.3 : 4)}${forma[q.t]}</g>`;
 };
 
 export const ag = "M4 0A4 4 0 1 0-4 0A4 4 0 1 0 4 0";
@@ -102,10 +109,11 @@ export const silu: Record<FormaTerminal, string> = {
   f: "M-8-7H8V-6H20V6H8V4.8H5.5V12.3H4V28.3H-4V12.3H-5.5V4.8H-8Z",
   p: "M-3.5-9.5H18V9.5H-4Q-11 9.5-11 2.5V-2.5Q-11-9.5-3.5-9.5Z",
   q: "M-13-6H18V6.7H-13Z",
+  e: "M-6-9.5H6Q9.5-9.5 9.5-6H25V6H7.1V6.3H5.5V32.6H-5.5V6.3H-7.1Q-9.5 4-9.5 0V-6Q-9.5-9.5-6-9.5Z",
 };
 
 /** Cuánto baja el terminal por debajo del eje (para las líneas de referencia). */
 export const bajaDe = (k: string) => {
   const q = TERMINALES[k];
-  return q.p ? (q.t == "q" ? 16.5 : 14) + q.p : { i: 11, s: 6, p: 11, q: 12, o: 9, k: 8, g: 10, f: 0 }[q.t];
+  return q.p ? (q.t == "q" ? 16.5 : q.t == "e" ? 16.3 : 14) + q.p : { i: 11, s: 6, p: 11, q: 12, o: 9, k: 8, g: 10, f: 0, e: 10 }[q.t];
 };

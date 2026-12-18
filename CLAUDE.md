@@ -370,8 +370,9 @@ Asistente.
 - **Dibujo** (`src/lib/ficha/`, ficha.js del prototipo pasado a TS **sin
   cambiar formas, textos ni fórmulas**): `dibujo.ts` (`fichaSVG()` → texto
   SVG; único cambio: el pie con teléfono y web de Configuración),
-  `terminales.ts` (dibujos por código: 5R, 4R, 20, 01, 1R, 3R, 14, 25, 16,
-  41, ST; versión 2 del prototipo, con la rótula inclinada. El 16 y el 41
+  `terminales.ts` (dibujos por código: 5R, 19, 4R, 20, 01, 1R, 3R, 14, 25,
+  16, 41, ST; el 19 = rótula esférica Ø 19, forma `e`, perno M8 x 18, suma
+  25 mm, agregado el 18/12/2026; versión 2 del prototipo, con la rótula inclinada. El 16 y el 41
   van **sin perno**: el prototipo le ponía perno al 41 y Ruben lo corrigió),
   `calculo.ts` (`calcularDesarrollo()`: cárter, Ø cuerpo y Ø vástago de uno
   a desarrollar, errores que bloquean y avisos; topes de
