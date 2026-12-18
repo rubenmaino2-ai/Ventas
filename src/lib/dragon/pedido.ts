@@ -1,4 +1,5 @@
 import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "@/lib/cotizaciones";
+import { codigoRenglon, type DetallePedido, type RenglonPedido } from "@/lib/pedidos/tipos";
 
 /**
  * PEDIDO PARA EL DRAGONFISH — único lugar donde se arma.
@@ -39,7 +40,8 @@ export type LineaPedidoDragon = {
   codigo: string;
   cantidad: number;
   fechaEntrega: string; // AAAAMMDD
-  precioUnitario: number;
+  /** null = sin precio (va vacío; solo desde Pedidos recibidos, aceptado por una persona). */
+  precioUnitario: number | null;
   observaciones: string;
   descuentoPct: number;
 };
@@ -126,10 +128,109 @@ export function pedidoDragonCsv(lineas: LineaPedidoDragon[]): string {
         limpiar(l.codigo),
         numeroDragon(l.cantidad),
         l.fechaEntrega,
-        numeroDragon(l.precioUnitario),
+        l.precioUnitario == null ? "" : numeroDragon(l.precioUnitario),
         limpiar(l.observaciones),
         numeroDragon(l.descuentoPct),
       ].join(";") + "\r\n"
     )
     .join("");
+}
+
+// ---------------------------------------------------------------------
+// PEDIDOS RECIBIDOS (PED-0001…): mismo formato 00PEDIDO, uno o dos
+// archivos según el reparto (base NV y/o base PRUEBA).
+// ---------------------------------------------------------------------
+
+export type ArchivoPedidoDragon = {
+  base: "NV" | "PRUEBA";
+  nombre: string; // PED-0012-NV.csv
+  lineas: LineaPedidoDragon[];
+};
+
+export type PedidoRecibidoDragon = {
+  archivos: ArchivoPedidoDragon[];
+  observacion: string;
+  /** Lo que no entró en la OBS por el largo máximo del Dragon. */
+  cortado: string[];
+};
+
+/** Cambios de un renglón: "20155G: 1000N plásticas chinas" (sin repetir lo mismo dos veces). */
+export function cambiosRenglon(r: Pick<RenglonPedido, "producto" | "articulo_dragon" | "observacion" | "observacion_auto">): string | null {
+  const partes: string[] = [];
+  for (const t of [r.observacion_auto, r.observacion]) {
+    const v = (t ?? "").trim();
+    if (!v) continue;
+    const bajo = v.toLowerCase();
+    if (partes.some((p) => p.toLowerCase().includes(bajo))) continue;
+    // Si la de la persona ya incluye la automática, queda solo la de la persona.
+    for (let i = partes.length - 1; i >= 0; i--) if (bajo.includes(partes[i].toLowerCase())) partes.splice(i, 1);
+    partes.push(v);
+  }
+  if (!partes.length) return null;
+  const cod = codigoRenglon(r);
+  return `${cod ? `${cod}: ` : ""}${partes.join(" ")}`;
+}
+
+/**
+ * Observación del pedido (la misma en todas las líneas):
+ * "PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas · urgente Cotrab".
+ * Si el Dragon tiene un largo máximo (Configuración), entra primero PED, después
+ * OC, después los cambios y al final la observación general; lo que no entra se avisa.
+ */
+export function observacionPedidoRecibido(det: DetallePedido): { texto: string; cortado: string[] } {
+  const p = det.pedido;
+  const piezas: string[] = [p.codigo];
+  if (p.oc_numero) piezas.push(`OC ${p.oc_numero}`);
+  for (const r of det.renglones) {
+    const c = cambiosRenglon(r);
+    if (c) piezas.push(c);
+  }
+  if (p.observacion?.trim()) piezas.push(p.observacion.trim());
+  const limpiar = (t: string) => t.replace(/[;\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  const max = det.config?.dragon_obs_max ?? null;
+
+  let texto = "";
+  const cortado: string[] = [];
+  for (const pieza of piezas.map(limpiar)) {
+    const nuevo = texto ? `${texto} · ${pieza}` : pieza;
+    if (max == null || nuevo.length <= max) {
+      texto = nuevo;
+    } else if (!texto) {
+      texto = pieza.slice(0, max); // el PED siempre va, aunque sea cortado
+      cortado.push(pieza);
+    } else {
+      cortado.push(pieza);
+    }
+  }
+  return { texto, cortado };
+}
+
+/** Qué lleva el pedido recibido. Solo con el pedido controlado (lo controla la base y la pantalla). */
+export function armarPedidoRecibidoDragon(det: DetallePedido, hoy: string = hoyAAAAMMDD()): PedidoRecibidoDragon {
+  const p = det.pedido;
+  if (!p.cliente_codigo) throw new Error("Falta confirmar el cliente.");
+  if (!p.fecha_entrega) throw new Error("Falta la fecha de entrega.");
+  if (!det.renglones.length) throw new Error("El pedido no tiene renglones.");
+  const sinCodigo = det.renglones.filter((r) => !codigoRenglon(r));
+  if (sinCodigo.length) throw new Error(`Faltan códigos en los renglones ${sinCodigo.map((r) => r.orden).join(", ")}.`);
+
+  const { texto, cortado } = observacionPedidoRecibido(det);
+  const linea = (r: RenglonPedido, cantidad: number): LineaPedidoDragon => ({
+    fechaPedido: hoy,
+    cliente: p.cliente_codigo!.trim(),
+    codigo: codigoRenglon(r)!.trim(),
+    cantidad,
+    fechaEntrega: aAAAAMMDD(p.fecha_entrega!),
+    precioUnitario: r.precio,
+    observaciones: texto,
+    descuentoPct: Number(p.descuento_pct ?? 0),
+  });
+
+  const archivos: ArchivoPedidoDragon[] = [];
+  const nv = det.renglones.filter((r) => Number(r.cantidad_nv) > 0).map((r) => linea(r, Number(r.cantidad_nv)));
+  const prueba = det.renglones.filter((r) => Number(r.cantidad_prueba) > 0).map((r) => linea(r, Number(r.cantidad_prueba)));
+  if (nv.length) archivos.push({ base: "NV", nombre: `${p.codigo}-NV.csv`, lineas: nv });
+  if (prueba.length) archivos.push({ base: "PRUEBA", nombre: `${p.codigo}-PRUEBA.csv`, lineas: prueba });
+  if (!archivos.length) throw new Error("No hay cantidades para mandar.");
+  return { archivos, observacion: texto, cortado };
 }
