@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { HudRing } from "@/components/hud-ring";
-import { NAV_ITEMS } from "./nav-config";
+import { NAV_ITEMS, type ContadoresNav } from "./nav-config";
 import { SelectorApps } from "@/components/selector-apps";
 import type { DatosSelector } from "@/lib/apps";
 
@@ -12,10 +12,12 @@ export function SidebarNav({
   esGerente,
   onNavigate,
   apps = null,
+  contadores = {},
 }: {
   esGerente: boolean;
   onNavigate?: () => void;
   apps?: DatosSelector | null;
+  contadores?: ContadoresNav;
 }) {
   const pathname = usePathname();
 
@@ -37,6 +39,7 @@ export function SidebarNav({
         {NAV_ITEMS.filter((item) => !item.soloGerente || esGerente).map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
+          const n = item.contador ? contadores[item.contador] ?? 0 : 0;
           return (
             <Link
               key={item.href}
@@ -52,6 +55,11 @@ export function SidebarNav({
             >
               <Icon className="size-4 shrink-0" />
               {item.label}
+              {n > 0 && (
+                <span className="ml-auto rounded-full bg-hud-warn/20 px-1.5 text-[11px] font-bold tabular-nums text-hud-warn">
+                  {n}
+                </span>
+              )}
             </Link>
           );
         })}

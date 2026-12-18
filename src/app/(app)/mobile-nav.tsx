@@ -11,13 +11,16 @@ import {
 } from "@/components/ui/sheet";
 import { SidebarNav } from "./sidebar-nav";
 import type { DatosSelector } from "@/lib/apps";
+import type { ContadoresNav } from "./nav-config";
 
 export function MobileNav({
   esGerente,
   apps = null,
+  contadores = {},
 }: {
   esGerente: boolean;
   apps?: DatosSelector | null;
+  contadores?: ContadoresNav;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -39,7 +42,7 @@ export function MobileNav({
         <SheetHeader className="sr-only">
           <SheetTitle>Navegación</SheetTitle>
         </SheetHeader>
-        <SidebarNav esGerente={esGerente} apps={apps} onNavigate={() => setOpen(false)} />
+        <SidebarNav esGerente={esGerente} apps={apps} contadores={contadores} onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );
