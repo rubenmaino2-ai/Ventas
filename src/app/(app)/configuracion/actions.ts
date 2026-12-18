@@ -44,6 +44,10 @@ export async function guardarConfiguracion(_prev: unknown, formData: FormData) {
   const supabase = await createClient();
   const { error } = await supabase.schema("ventas").rpc("guardar_configuracion", { p });
   if (error) return { error: mensajeError(error), ok: false };
+  // Pedidos recibidos: largo máximo de la OBS del Dragon (vacío = sin límite).
+  const obsMax = leerNumero(String(formData.get("dragon_obs_max") ?? ""));
+  const { error: e2 } = await supabase.schema("ventas").rpc("guardar_config_pedidos", { p: { dragon_obs_max: obsMax } });
+  if (e2) return { error: mensajeError(e2), ok: false };
   revalidatePath("/configuracion");
   return { error: null, ok: true };
 }

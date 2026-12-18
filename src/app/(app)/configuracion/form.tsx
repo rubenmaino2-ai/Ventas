@@ -107,6 +107,21 @@ export function ConfiguracionForm({ config, puedeEditar }: { config: Configuraci
             Según cómo esté armado el diseño de importación del Dragon. Por defecto: sin IVA.
           </p>
           <div className="space-y-1">
+            <Label htmlFor="dragon_obs_max">Largo máximo de la observación (OBS) que acepta el Dragon</Label>
+            <Input
+              id="dragon_obs_max"
+              name="dragon_obs_max"
+              inputMode="numeric"
+              defaultValue={config.dragon_obs_max ?? ""}
+              placeholder="Sin límite"
+              className="w-40"
+            />
+            <p className="text-xs text-muted-foreground">
+              Pedidos recibidos: si la OBS no entra, va primero el PED, después la OC, los cambios y al final la
+              observación general, y la pantalla avisa qué quedó afuera. Vacío = sin límite.
+            </p>
+          </div>
+          <div className="space-y-1">
             <Label htmlFor="listas_precio_con_iva">Listas de precios del Dragon que vienen con IVA incluido</Label>
             <Input
               id="listas_precio_con_iva"

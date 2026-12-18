@@ -1,5 +1,6 @@
-import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "@/lib/cotizaciones";
-import { codigoRenglon, type DetallePedido, type RenglonPedido } from "@/lib/pedidos/tipos";
+// Rutas relativas con .ts: así también lo carga la prueba automática (npm run test:pedidos).
+import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "../cotizaciones.ts";
+import { codigoRenglon, type DetallePedido, type RenglonPedido } from "../pedidos/tipos.ts";
 
 /**
  * PEDIDO PARA EL DRAGONFISH — único lugar donde se arma.
@@ -193,12 +194,12 @@ export function observacionPedidoRecibido(det: DetallePedido): { texto: string; 
   const cortado: string[] = [];
   for (const pieza of piezas.map(limpiar)) {
     const nuevo = texto ? `${texto} · ${pieza}` : pieza;
-    if (max == null || nuevo.length <= max) {
+    if (!cortado.length && (max == null || nuevo.length <= max)) {
       texto = nuevo;
     } else if (!texto) {
-      texto = pieza.slice(0, max); // el PED siempre va, aunque sea cortado
-      cortado.push(pieza);
+      texto = pieza.slice(0, max ?? undefined); // el PED siempre va, aunque sea cortado
     } else {
+      // Respeta el orden: lo que viene después de algo que no entró, tampoco va.
       cortado.push(pieza);
     }
   }

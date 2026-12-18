@@ -43,6 +43,8 @@ export type Configuracion = {
   espacio_muerto_mm: number;
   /** Códigos del Dragon a cuyo nombre no se cotiza (ej. 9 = NV Resortes): se usa un prospecto. */
   clientes_no_cotizables: string[];
+  /** Pedidos recibidos: largo máximo de la OBS que acepta el Dragon (null = sin límite conocido). */
+  dragon_obs_max: number | null;
   actualizado_en: string;
 };
 
