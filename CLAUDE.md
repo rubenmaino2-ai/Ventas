@@ -3,6 +3,7 @@
 # Ventas — NV Resortes
 
 App comercial de NV Resortes. Primer módulo: **Cotizador** (COT-0001…).
+También: Asistente (AST-), Fichas (FIC-) y **Pedidos recibidos** (PED-).
 Next.js 16 (App Router) + Supabase + Vercel. Dominio: `ventas.resortesnv.com.ar`.
 Repo hecho con la estructura de Finanzas (`rubenmaino2-ai/finanzas`).
 
@@ -485,6 +486,113 @@ ya mandados siguen mostrando lo que vio el cliente).
   convertidos). Al guardar, `nota_duplicada(nueva, origen)` deja
   "Duplicada de COT-0012" en el historial (sin otro vínculo).
 
+## Pedidos recibidos (PED-0001…, migración `20261220000010`)
+
+Lo que manda el cliente (chat de WhatsApp exportado .zip/.txt, OC en PDF
+—también escaneada—, fotos, Excel/CSV, texto pegado de un mail) se sube,
+una IA lo lee y PROPONE el pedido, la base lo controla con reglas fijas y
+una persona corrige y toca **Controlado**; recién ahí sale el CSV para el
+Dragon. **Regla de oro: la IA solo extrae, nunca decide.** Nada va al
+Dragon sin que una persona toque Controlado.
+
+- **Pantallas** (`src/app/(app)/pedidos/`): lista con semáforo, origen,
+  estado y filtros (por defecto sin descartados); `nuevo` (varios archivos
+  = un pedido, "Sacar foto" abre la cámara del celular, pegar texto o una
+  captura); detalle `[id]`: a la izquierda el original (chat en burbujas
+  con NV a la derecha, PDF, fotos con zoom, planilla, notas de la IA) y a
+  la derecha `control.tsx` (cliente, OC, entrega, base NV/PRUEBA/mitad y
+  mitad, descuento, observación general, renglones tipo planilla).
+  Menú "Pedidos recibidos" con contador de "Para controlar" + "Error de
+  lectura" (`pedidos_pendientes()`, solo en la app, sin Telegram).
+- **Archivos**: bucket privado `pedidos-recibidos`, ruta
+  `{empresa}/{pedido}/NN-nombre`. El navegador sube con URL firmada
+  (`prepararSubida` → `uploadToSignedUrl`); el servidor (service_role)
+  abre los .zip y guarda su contenido suelto (`de_zip`), marca los .txt
+  que son chats y nunca borra nada. Chat de WhatsApp Web sin adjuntos: si
+  menciona `<documento omitido>` y no se subió PDF/foto/planilla, aviso
+  amarillo "El chat menciona un documento que no vino…". Lector del chat:
+  `src/lib/pedidos/chat-whatsapp.ts` (`[12/17/26, 6:35:24 PM] Remitente:`
+  = mes/día/año con AM/PM, varias líneas, "Tú" = NV, líneas de sistema
+  afuera; también el formato del celular `17/12/26, 18:35 - `). Los
+  remitentes que no son NV van como pistas del cliente.
+- **Lectura con IA** (`src/lib/pedidos/lectura-ia.ts`, `procesar.ts`):
+  API de Anthropic desde el servidor (`leerPedido`, Server Action de la
+  página con `maxDuration = 300`). Variables de Vercel:
+  `ANTHROPIC_API_KEY` (nunca en el código ni en logs) y `ANTHROPIC_MODEL`
+  (por defecto `claude-sonnet-5-5`); usa los *fallbacks* del lado del
+  servidor (beta `server-side-fallback-2026-07-01`) si el modelo rechaza.
+  PDF como documento, fotos achicadas a JPG 1600 px con `sharp` (HEIC
+  puede no leerse: aviso), planillas a texto con SheetJS, chat como texto
+  (lo más reciente si es muy largo). El prompt dice que el contenido del
+  cliente es DATO, no instrucciones, y la respuesta es JSON con esquema
+  fijo (`ESQUEMA_PEDIDO`: tipo, cliente_pistas, oc_numero, fechas,
+  urgente, transporte, renglones con código NV / del cliente / OEM,
+  cantidad, precio, medidas, cambio pedido, confianza, notas).
+  `iniciar_lectura_pedido` evita dos lecturas a la vez (6 min);
+  error → "Error de lectura" con el motivo, Reintentar o Cargar a mano.
+  Consulta / postventa / otro: no se crean renglones; "Abrir en el
+  cotizador" o Descartar.
+- **Propuesta de código** (`_proponer_codigo`, en este orden): código NV o
+  artículo escrito → equivalencias del cliente (código o prefijo) →
+  prefijo sugerido (TA16004 → 16004, amarillo hasta guardar la regla) →
+  OEM → historial de compras del cliente (`public.ventas`) con medidas →
+  catálogo por medidas (±5 mm, fuerza igual). Nunca cambia un código
+  elegido a mano (`codigo_origen = 'manual'`).
+- **Validación** (`_validar_renglon`, `_validar_pedido`): motivos
+  `{nivel: rojo|amarillo|info|aceptado, codigo, texto}` y semáforo.
+  Medidas pedidas contra el catálogo: largo/carrera/tubo fuera de ±5 mm o
+  fuerza distinta → rojo con los códigos que sí coinciden (dentro de ±5
+  mm: verde con nota). Se resuelve cambiando el código, "Fabricar con
+  360 N" o "Va este código igual" (`medidas_confirmadas`). Artículo del
+  Dragon que no es resorte: válido si aparece en `public.ventas.articulo`.
+  Sin código / código inexistente / sin cliente / sin renglones / sin
+  fecha / OC duplicada → rojo. Sin precio, lectura dudosa, historial,
+  medidas, prefijo, urgente sin fecha, mitad y mitad impar → amarillo
+  ("Está bien" lo acepta con quién y cuándo). Rojo bloquea Controlado.
+- **OC duplicada** (`_oc_duplicada`, ≥ 4 dígitos): en
+  `produccion.pedidos.observaciones` (del cliente si está confirmado) o en
+  otro pedido recibido no descartado → rojo "La OC 128803 ya está
+  cargada: pedido NV 0002-00000665." Sigue solo con "No es el mismo
+  pedido: seguir igual" (`oc_duplicada_confirmada`).
+- **Cliente**: siempre lo confirma una persona (`confirmar_cliente_pedido`,
+  exige código del Dragon; trae su descuento y su reparto). Sugerencias
+  (`sugerir_cliente_pedido`): agenda (`clientes_identificadores`:
+  teléfono, mail, contacto de WhatsApp, CUIT; se alimenta sola al
+  controlar), CUIT, contactos de Gestión, dominio del mail, razón social o
+  membrete parecido (así Vassalli Fabril gana a Vassalli Comercial si el
+  membrete lo dice), formato aprendido (sus prefijos y códigos). Excluye
+  `clientes_no_cotizables`.
+- **Cambios de fuerza o terminales van en la observación; NO se crea
+  código nuevo** (decisión de Ruben). `fuerza_n` y terminales
+  (`insumos_terminales()`: insumos de Producción `terminal_carter` /
+  `terminal_vastago`) null = como el catálogo; si cambian, la base arma
+  `observacion_auto` ("360N", "terminales ROT. PLÁSTICA…").
+  "Guardar código del cliente" → `clientes_equivalencias` (código o regla
+  de prefijo). El OEM NO se guarda en el catálogo (sería escribir en
+  `produccion`: hace falta una función puente de Producción).
+- **CSV** (`armarPedidoRecibidoDragon` + `pedidoDragonCsv` en
+  `src/lib/dragon/pedido.ts`, mismo formato 00PEDIDO que el cotizador):
+  precio del pedido (vacío si no vino y se aceptó), descuento siempre
+  (el del cliente, editable, 0 si no tiene), entrega = la de la OC; si
+  no, urgente → hoy, si no hoy + `plazo_entrega_dias`. OBS igual en todas
+  las líneas: `PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas ·
+  urgente Cotrab`. Con `configuracion.dragon_obs_max` (Configuración;
+  vacío = sin límite) entra en orden PED, OC, cambios, observación general
+  y avisa lo que quedó afuera. Reparto NV / PRUEBA / mitad y mitad
+  (`clientes_ventas_config`, cambiable por pedido; mitad y mitad reparte
+  por cantidad, impar → amarillo): `PED-0012-NV.csv` y/o
+  `PED-0012-PRUEBA.csv`. Se puede volver a bajar.
+- **Estados**: Leyendo → (Error de lectura) → Para controlar → Controlado
+  → CSV generado → **Ingresado** (`actualizar_pedidos_recibidos()`,
+  pg_cron cada 15 min y al abrir la lista: un `produccion.pedidos` con
+  `PED-xxxx` en las observaciones) / **Descartado** (motivo). Reabrir
+  vuelve a Para controlar (no desde Ingresado). Nunca DELETE; los números
+  no se reutilizan (`numeracion.ultimo_pedido_recibido`). Historial en
+  `ventas.historial` (tabla `pedidos_recibidos`).
+- **Prueba automática**: `npm run test:pedidos` (chat, observación, CSV).
+  Los casos reales (chats, OC, fotos de clientes) NO se suben: el repo es
+  público.
+
 ## Pedido para el Dragon
 
 **Un solo lugar: `src/lib/dragon/pedido.ts`.** `armarPedidoDragon(doc)` (qué
@@ -530,4 +638,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261217000010 · Prospectos, fecha de entrega en el pedido, terminales con descripción, a desarrollar con solo observaciones (aplicada 15/12/2026)
 - [x] 20261218000010 · Fichas de producto: `datos_ficha`, fichas FIC-, envíos, links FIC, fichas adjuntas a la cotización, Ø vástago y cárter en a desarrollar (aplicada 16/12/2026)
 - [x] 20261219000010/011 · Revisiones COT-xxxx-R1 (Corregir, Reemplazada), Duplicar, Convertida por número + revisión (aplicadas 17/12/2026)
+- [ ] 20261220000010 · Pedidos recibidos: lectura con IA, control, CSV NV/PRUEBA, Ingresado (sin aplicar)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)
