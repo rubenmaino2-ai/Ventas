@@ -74,6 +74,8 @@ function probarConexion() {
   });
   // 400 "Falta el id" = la clave es correcta. 401 = la clave no coincide con Vercel.
   if (r.getResponseCode() === 400) Logger.log('Conexión OK');
+  else if (r.getResponseCode() === 401 && r.getContentText().indexOf('No autorizado') < 0)
+    Logger.log('Vercel pide su propio login (vista previa protegida): usá https://ventas.resortesnv.com.ar en VENTAS_URL.');
   else if (r.getResponseCode() === 401) Logger.log('La clave PEDIDOS_SECRET no coincide con PEDIDOS_MAIL_SECRET de Vercel.');
   else Logger.log('Respuesta inesperada ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
 }
