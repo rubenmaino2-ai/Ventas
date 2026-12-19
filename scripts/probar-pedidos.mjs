@@ -451,3 +451,88 @@ test("word: .odt (LibreOffice) con tabla", () => {
   const m = armarMaterial([{ nombre: "pedido.odt", tipo: null, clase: "otro", datos }], null);
   assert.match(m.bloques[0].text, /Pedido 77\nCliente: Taller Ejemplo\n\n20155G \| 6/);
 });
+
+// Gemini con la respuesta de Google simulada (sin red ni clave real).
+import { leerConGemini, partesGemini } from "../src/lib/pedidos/lectura-gemini.ts";
+import { leerPedidoConIA } from "../src/lib/pedidos/ia.ts";
+
+function simularGoogle(respuestas) {
+  const pedidos = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    pedidos.push({ url: String(url), init, cuerpo: JSON.parse(init.body) });
+    const r = respuestas.shift();
+    return new Response(JSON.stringify(r.json), { status: r.estado ?? 200 });
+  };
+  return { pedidos, restaurar: () => (globalThis.fetch = original) };
+}
+const LECTURA_OK = {
+  tipo: "pedido",
+  cliente_pistas: { razon_social: "", emails: [], telefonos: [], contacto: "", contacto_whatsapp: "", cuit: "" },
+  oc_numero: "4245", fecha_pedido: "", fecha_entrega: "Diciembre 2026", urgente: false, transporte: "",
+  renglones: [{ texto_original: "25 | 23092", codigo_nv: "23092", codigo_cliente: "", oem: "", descripcion: "Amortiguador", cantidad: 25,
+    terminales_texto: "", cambio_pedido: "", confianza: "alta" }],
+  notas: [],
+};
+const respuestaOk = (obj) => ({ json: { candidates: [{ content: { parts: [{ text: "pensando", thought: true }, { text: JSON.stringify(obj) }] }, finishReason: "STOP" }], modelVersion: "gemini-x" } });
+
+test("gemini: partes (texto, PDF, imagen), clave en encabezado, esquema y resultado", async () => {
+  assert.deepEqual(
+    partesGemini([
+      { type: "text", text: "hola" },
+      { type: "document", source: { type: "base64", media_type: "application/pdf", data: "QQ==" } },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "Qg==" } },
+    ]),
+    [{ text: "hola" }, { inlineData: { mimeType: "application/pdf", data: "QQ==" } }, { inlineData: { mimeType: "image/png", data: "Qg==" } }]
+  );
+  process.env.GEMINI_API_KEY = "clave-de-prueba";
+  const g = simularGoogle([respuestaOk(LECTURA_OK)]);
+  try {
+    const { resultado, modelo } = await leerConGemini([{ type: "text", text: "OC 4245" }]);
+    assert.equal(modelo, "gemini-x");
+    assert.equal(resultado.oc_numero, "4245");
+    assert.equal(resultado.renglones[0].cantidad, 25);
+    assert.equal(resultado.renglones[0].precio_unitario, null);
+    assert.equal(resultado.cliente_pistas.razon_social, null);
+    const p = g.pedidos[0];
+    assert.match(p.url, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-flash-latest:generateContent$/);
+    assert.ok(!p.url.includes("clave-de-prueba"), "la clave no va en la URL");
+    assert.equal(p.init.headers["x-goog-api-key"], "clave-de-prueba");
+    assert.ok(p.cuerpo.generationConfig.responseJsonSchema);
+  } finally {
+    g.restaurar();
+  }
+});
+
+test("gemini: si no acepta el esquema va sin esquema; límite gratis con mensaje claro", async () => {
+  process.env.GEMINI_API_KEY = "clave-de-prueba";
+  let g = simularGoogle([{ estado: 400, json: { error: { status: "INVALID_ARGUMENT", message: "Invalid JSON schema" } } }, respuestaOk(LECTURA_OK)]);
+  try {
+    const { resultado } = await leerConGemini([{ type: "text", text: "x" }]);
+    assert.equal(resultado.renglones.length, 1);
+    assert.equal(g.pedidos[1].cuerpo.generationConfig.responseJsonSchema, undefined);
+    assert.match(g.pedidos[1].cuerpo.systemInstruction.parts[0].text, /Respondé SOLO con un objeto JSON/);
+  } finally {
+    g.restaurar();
+  }
+  g = simularGoogle([{ estado: 400, json: { error: { status: "INVALID_ARGUMENT", message: "API key not valid" } } }]);
+  try {
+    await assert.rejects(leerConGemini([{ type: "text", text: "x" }]), /clave de Gemini no es válida/);
+  } finally {
+    g.restaurar();
+  }
+});
+
+test("ia: con Gemini y sin Claude, el error es el de Gemini", async () => {
+  process.env.GEMINI_API_KEY = "clave-de-prueba";
+  const antes = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  const g = simularGoogle([{ estado: 404, json: { error: { status: "NOT_FOUND", message: "model not found" } } }]);
+  try {
+    await assert.rejects(leerPedidoConIA([{ type: "text", text: "x" }]), /modelo de Gemini/);
+  } finally {
+    g.restaurar();
+    if (antes !== undefined) process.env.ANTHROPIC_API_KEY = antes;
+    delete process.env.GEMINI_API_KEY;
+  }
+});
