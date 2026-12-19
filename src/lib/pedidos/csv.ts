@@ -61,8 +61,9 @@ export function cambiosDe(renglones: RenglonCsv[]): string[] {
 }
 
 /**
- * Observación del pedido. Con `max` (largo que acepta el Dragon, de
- * Configuración) se priorizan PED, OC y cambios; lo demás se saca primero.
+ * Observación del pedido. Con `max` (largo que acepta el Dragon: 50, en
+ * configuracion.dragon_obs_max) se priorizan PED, OC y cambios: si no
+ * entran se cortan con "…"; observación general y transporte se sacan.
  * `cortada` = no entró todo (la pantalla avisa).
  */
 export function observacionPedido(p: PedidoCsv, max: number | null = null): { texto: string; cortada: boolean } {
@@ -77,14 +78,24 @@ export function observacionPedido(p: PedidoCsv, max: number | null = null): { te
     ...(limpio(p.observacion) ? [{ texto: limpio(p.observacion), orden: 3 }] : []),
     ...(envio ? [{ texto: envio, orden: 4 }] : []),
   ];
-  const unir = (xs: typeof partes) => xs.map((x) => x.texto).join(SEP);
-  let elegidas = [...partes];
-  if (!max || unir(elegidas).length <= max) return { texto: unir(elegidas), cortada: false };
+  const todo = partes.map((x) => x.texto).join(SEP);
+  if (!max || todo.length <= max) return { texto: todo, cortada: false };
 
-  // Sacar desde lo menos importante (el final de la lista) hasta que entre.
-  while (elegidas.length > 1 && unir(elegidas).length > max) elegidas = elegidas.slice(0, -1);
-  let texto = unir(elegidas);
-  if (texto.length > max) texto = texto.slice(0, max);
+  // No entra (el Dragon acepta 50): se recorre en orden de prioridad. Lo que
+  // entra entero va; PED, OC y cambios que no entran se cortan con "…" para
+  // que quede lo que se pueda; lo de menor prioridad que no entra se saca.
+  let texto = "";
+  for (const parte of partes) {
+    const sep = texto ? SEP : "";
+    const lugar = max - texto.length - sep.length;
+    if (parte.texto.length <= lugar) {
+      texto += sep + parte.texto;
+    } else if (parte.orden <= 2 && lugar >= 6) {
+      texto += sep + parte.texto.slice(0, lugar - 1).trimEnd() + "…";
+    } else if (!texto) {
+      texto = parte.texto.slice(0, max);
+    }
+  }
   return { texto, cortada: true };
 }
 

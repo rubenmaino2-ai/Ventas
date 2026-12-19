@@ -577,9 +577,11 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   cambiable en el pedido ("Usar siempre … con este cliente"); 50/50 parte
   cada renglón (impar → amarillo, se elige a mano). Observación única con
   el PED primero: `PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas ·
-  urgente Cotrab`; con `configuracion.dragon_obs_max` (null = sin límite,
-  falta el dato del Dragon) se sacan primero transporte y observación
-  general, nunca PED/OC/cambios, y avisa. % descuento siempre (el de la
+  urgente Cotrab`. **El Dragon acepta 50 caracteres**
+  (`configuracion.dragon_obs_max`, migración `20261220000011`): si no entra,
+  PED, OC y cambios se cortan con "…" ("PED-0012 · OC 005776 · 20155G:
+  1000N plásticas ch…"), observación general y transporte se sacan, y la
+  pantalla avisa cómo quedó. % descuento siempre (el de la
   ficha, editable). Precio el del pedido. Entrega: la de la OC, si no hoy +
   plazo de Configuración.
 - **Estados**: Leyendo → Para controlar → Controlado → CSV generado →
@@ -637,4 +639,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261218000010 · Fichas de producto: `datos_ficha`, fichas FIC-, envíos, links FIC, fichas adjuntas a la cotización, Ø vástago y cárter en a desarrollar (aplicada 16/12/2026)
 - [x] 20261219000010/011 · Revisiones COT-xxxx-R1 (Corregir, Reemplazada), Duplicar, Convertida por número + revisión (aplicadas 17/12/2026)
 - [x] 20261220000010 · Pedidos recibidos: lectura con IA, validación con semáforo, control y CSV NV/PRUEBA (aplicada 19/12/2026)
+- [x] 20261220000011 · Observación del Dragon: máximo 50 caracteres (aplicada 19/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

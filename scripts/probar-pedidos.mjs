@@ -115,10 +115,15 @@ test("observación: PED primero, OC, cambios, urgente con transporte", () => {
   assert.deepEqual(cambiosDe([{ codigo: "20283", observacion: "360n", observacion_auto: "20283: 360N" }]), ["20283: 360N"]);
 });
 
-test("observación con largo máximo: saca lo menos importante y avisa", () => {
-  const o = observacionPedido(PED, 55);
-  assert.equal(o.texto, "PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas");
+test("observación con el máximo del Dragon (50): corta el cambio, saca el transporte", () => {
+  const o = observacionPedido(PED, 50);
+  assert.equal(o.texto, "PED-0012 · OC 005776 · 20155G: 1000N plásticas ch…");
+  assert.equal(o.texto.length, 50);
   assert.equal(o.cortada, true);
+  const corto = observacionPedido({ ...PED, renglones: [{ ...PED.renglones[0], observacion: null }] }, 50);
+  assert.equal(corto.texto, "PED-0012 · OC 005776 · 20155G: 1000N");
+  assert.equal(corto.cortada, true); // "urgente Cotrab" no entró
+  assert.equal(observacionPedido({ ...PED, oc_numero: null, transporte: null, urgente: false, renglones: [] }, 50).cortada, false);
   assert.equal(observacionPedido(PED, 12).texto, "PED-0012");
 });
 
