@@ -39,7 +39,7 @@ export type ArchivoGuardado = {
 
 export type Lectura =
   | { ok: true; resultado: ResultadoLectura; avisos: Aviso[]; modelo: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; detalle: string | null };
 
 export async function leerPedido(opciones: {
   fila: FilaLectura;
@@ -49,7 +49,7 @@ export async function leerPedido(opciones: {
 }): Promise<Lectura> {
   const { fila, archivos, admin, casilla } = opciones;
   if (archivos.length > 0 && !admin) {
-    return { ok: false, error: "Falta configurar SUPABASE_SERVICE_ROLE_KEY en el servidor." };
+    return { ok: false, error: "Falta configurar SUPABASE_SERVICE_ROLE_KEY en el servidor.", detalle: "sin cliente admin" };
   }
 
   // Un archivo que no llegó no frena la lectura del resto: queda como aviso.
@@ -58,6 +58,7 @@ export async function leerPedido(opciones: {
   for (const a of archivos) {
     const { data, error } = await admin!.storage.from(BUCKET_PEDIDOS).download(a.storage_path);
     if (error || !data) {
+      console.error("[pedidos] no se pudo bajar", a.storage_path, error?.message);
       avisosCarga.push({ nivel: "amarillo", texto: `${a.nombre}: no llegó al almacenamiento (no se pudo leer). Revisá el original.` });
       continue;
     }
@@ -85,14 +86,22 @@ export async function leerPedido(opciones: {
     : armarMaterial(bajados, fila.texto_pegado);
   const avisos = [...avisosCarga, ...material.avisos];
   if (material.bloques.length === 0) {
-    return { ok: false, error: avisos[0]?.texto ?? "No hay nada para leer en lo que se subió." };
+    // El aviso más útil primero (el .zip que no abre, el chat vacío…), no el "info" de un archivo de respaldo.
+    const principal = avisos.find((a) => a.nivel !== "info") ?? avisos[0];
+    return {
+      ok: false,
+      error: principal?.texto ?? "No hay nada para leer en lo que se subió.",
+      detalle: `sin material para la IA; archivos: ${bajados.map((b) => `${b.nombre} [${b.tipo ?? "sin tipo"}, ${b.datos.byteLength} B]`).join("; ") || "ninguno"}`,
+    };
   }
 
   let lectura;
   try {
     lectura = await leerConIA(material.bloques);
   } catch (e) {
-    return { ok: false, error: e instanceof ErrorLectura ? e.message : "No se pudo leer el pedido." };
+    if (e instanceof ErrorLectura) return { ok: false, error: e.message, detalle: e.detalle };
+    console.error("[pedidos] lectura:", e);
+    return { ok: false, error: "No se pudo leer el pedido. Probá de nuevo.", detalle: e instanceof Error ? e.message : String(e) };
   }
 
   // Pistas que salen solas: remitente y teléfono del chat; mail y dominio del cliente.

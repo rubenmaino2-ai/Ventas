@@ -48,7 +48,10 @@ export async function POST(request: NextRequest) {
   if (antes.estado === "recibiendo" && estado === "leyendo") {
     const idPedido = id;
     after(async () => {
-      const fallar = (mensaje: string) => ventas.rpc("mail_error_lectura", { p_id: idPedido, p_mensaje: mensaje });
+      const fallar = (mensaje: string, detalle: string | null = null) => {
+        if (detalle) console.error(`[pedidos] ${idPedido} error de lectura:`, detalle);
+        return ventas.rpc("mail_error_lectura", { p_id: idPedido, p_mensaje: mensaje, p_detalle: detalle });
+      };
       try {
         const [{ data: fila }, { data: archivos }] = await Promise.all([
           ventas.from("pedidos_recibidos").select(COLUMNAS_LECTURA).eq("id_pedido_recibido", idPedido).single(),
@@ -66,7 +69,7 @@ export async function POST(request: NextRequest) {
           casilla: await casillaPedidos(admin, empresa),
         });
         if (!lectura.ok) {
-          await fallar(lectura.error);
+          await fallar(lectura.error, lectura.detalle);
           return;
         }
         const guardado = await ventas.rpc("mail_guardar_lectura", {
@@ -75,9 +78,9 @@ export async function POST(request: NextRequest) {
           p_avisos: lectura.avisos,
           p_modelo: lectura.modelo,
         });
-        if (guardado.error) await fallar(`La lectura no se pudo guardar: ${guardado.error.message}`);
-      } catch {
-        await fallar("No se pudo leer el pedido.");
+        if (guardado.error) await fallar(`La lectura no se pudo guardar: ${guardado.error.message}`, guardado.error.message);
+      } catch (e) {
+        await fallar("No se pudo leer el pedido. Probá de nuevo.", e instanceof Error ? e.message : String(e));
       }
     });
   }

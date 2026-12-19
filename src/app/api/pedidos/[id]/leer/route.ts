@@ -34,8 +34,9 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   if (!pedido) return NextResponse.json({ error: "El pedido no existe." }, { status: 404 });
   if (pedido.estado !== "leyendo") return NextResponse.json({ ok: true, estado: pedido.estado });
 
-  const fallar = async (mensaje: string) => {
-    await ventas.rpc("error_lectura_pedido", { p_id: id, p_mensaje: mensaje });
+  const fallar = async (mensaje: string, detalle: string | null = null) => {
+    if (detalle) console.error(`[pedidos] ${id} error de lectura:`, detalle);
+    await ventas.rpc("error_lectura_pedido", { p_id: id, p_mensaje: mensaje, p_detalle: detalle });
     return NextResponse.json({ ok: false, error: mensaje });
   };
 
@@ -53,7 +54,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     admin,
     casilla: await casillaPedidos(supabase, pedido.id_empresa as string),
   });
-  if (!lectura.ok) return fallar(lectura.error);
+  if (!lectura.ok) return fallar(lectura.error, lectura.detalle);
 
   const { data: semaforo, error } = await ventas.rpc("guardar_lectura_pedido", {
     p_id: id,
@@ -61,6 +62,6 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     p_avisos: lectura.avisos,
     p_modelo: lectura.modelo,
   });
-  if (error) return fallar(`La lectura no se pudo guardar: ${mensajeError(error)}`);
+  if (error) return fallar(`La lectura no se pudo guardar: ${mensajeError(error)}`, error.message);
   return NextResponse.json({ ok: true, estado: "para_controlar", semaforo });
 }
