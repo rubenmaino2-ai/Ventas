@@ -12,18 +12,28 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!sesion) redirect("/login");
 
   // Selector de apps: lista (public.apps) + contadores (solo lo propio).
-  const apps = await leerSelectorApps(await createClient());
+  const supabase = await createClient();
+  const apps = await leerSelectorApps(supabase);
+
+  // Pedidos recibidos "Para controlar" (aviso solo dentro de la app).
+  const { count: paraControlar } = await supabase
+    .schema("ventas")
+    .from("pedidos_recibidos")
+    .select("id_pedido_recibido", { count: "exact", head: true })
+    .eq("activo", true)
+    .eq("estado", "para_controlar");
+  const contadores = { "/pedidos": paraControlar ?? 0 };
 
   return (
     <div className="min-h-screen bg-background">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[230px] overflow-y-auto border-r border-hud-line-strong bg-hud-panel-alt shadow-[1px_0_20px_-8px_var(--hud-cyan-glow)] lg:block">
-        <SidebarNav esGerente={sesion.esGerente} apps={apps} />
+        <SidebarNav esGerente={sesion.esGerente} apps={apps} contadores={contadores} />
       </aside>
 
       <div className="flex min-h-screen flex-col lg:pl-[230px]">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-hud-line bg-hud-panel-alt/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-hud-panel-alt/80 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <MobileNav esGerente={sesion.esGerente} apps={apps} />
+            <MobileNav esGerente={sesion.esGerente} apps={apps} contadores={contadores} />
             <PageTitle />
           </div>
           <UserMenu nombre={sesion.nombre} permiso={sesion.puedeEditar ? "editor" : "lector"} />

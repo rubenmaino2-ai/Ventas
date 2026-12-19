@@ -485,6 +485,175 @@ ya mandados siguen mostrando lo que vio el cliente).
   convertidos). Al guardar, `nota_duplicada(nueva, origen)` deja
   "Duplicada de COT-0012" en el historial (sin otro vínculo).
 
+## Pedidos recibidos (PED-0001…, migración `20261220000010`)
+
+Lo que manda el cliente (WhatsApp, mail, OC en PDF/foto, Excel) se sube,
+la IA lo lee y PROPONE el pedido, la base lo valida con semáforo, una
+persona lo controla y sale el CSV para el Dragon. **Regla de oro: la IA
+solo extrae; nunca decide.** Todo lo que dice si algo está bien vive en las
+funciones de la base. Nada sale al Dragon sin "Controlado".
+
+- **Pantallas** (`src/app/(app)/pedidos/`): lista `/pedidos` (por defecto
+  los pendientes; filtro estado, búsqueda PED/cliente/OC), carga
+  `/pedidos/nuevo` (varios archivos = un pedido, o texto pegado; cámara en
+  el celular), control `/pedidos/[id]` (izquierda el original: chat en
+  burbujas con NV a la derecha, PDF, foto con zoom, Excel como tabla;
+  derecha encabezado + renglones tipo planilla). Menú con contador de
+  "Para controlar" (`layout.tsx` → `SidebarNav contadores`). Nada por Telegram.
+- **Archivos**: bucket privado `pedidos-recibidos`, ruta
+  `{empresa}/{pedido}/{NN}-{nombre}`; se guardan siempre (respaldo). El
+  navegador sube directo con permiso firmado (`crearPedido` →
+  `createSignedUploadUrl`; Vercel no acepta más de 4,5 MB). HEIC y fotos de
+  más de 3,5 MB: el navegador sube además `….lectura.jpg` para la IA.
+- **Lectura** (`/api/pedidos/[id]/leer`, la dispara la pantalla de control
+  mientras el pedido está "Leyendo…"): `src/lib/pedidos/material.ts` arma lo
+  que va a la IA (del .zip de WhatsApp el `chat.txt`, no el `.md`, más las
+  fotos/PDF que traiga; PDF como documento; imágenes; Excel/CSV como tabla
+  con SheetJS) y el aviso amarillo "El chat menciona un documento que no
+  vino…" si hay `<documento omitido>` y ningún PDF/imagen.
+  `whatsapp-chat.ts` lee el chat (`[12/17/26, 6:35:24 PM] Remitente: texto`,
+  mes/día/año, varias líneas, `Tú` = NV, líneas de sistema afuera).
+  `lectura-ia.ts`: Anthropic con salida estructurada (esquema
+  `ESQUEMA_LECTURA`), el material va dentro de `<material_del_cliente>` y el
+  sistema dice que es dato, no instrucciones. Variables `ANTHROPIC_API_KEY`
+  (nunca en código ni logs) y `ANTHROPIC_MODEL` (por defecto
+  `claude-sonnet-5-5`); fallback del lado del servidor activado. Si falla:
+  "Error de lectura" con Reintentar o "Cargar los renglones a mano".
+  Remitente y teléfono del chat se suman solos a las pistas del cliente.
+- **Base**: `ventas.guardar_lectura_pedido` (resultado → encabezado y
+  renglones, aplica todas las reglas), `guardar_pedido_recibido`,
+  `guardar_renglon_recibido`, `baja_renglon_recibido`,
+  `aceptar_renglon_recibido` ("Está bien" de un amarillo),
+  `guardar_equivalencia_renglon`, `guardar_reparto_cliente`,
+  `controlar_pedido_recibido`, `marcar_csv_pedido_recibido`,
+  `descartar_pedido_recibido` (motivo), `recuperar_pedido_recibido`,
+  `volver_a_leer_pedido`, `error_lectura_pedido`, `cargar_pedido_a_mano`,
+  `insumos_terminal()`, `pedido_recibido(id)` (detalle en jsonb), vista
+  `pedidos_recibidos_lista`. Internas: `_proponer_codigo`,
+  `_validar_renglon_recibido`, `_validar_pedido_recibido`, `_sugerir_clientes`…
+  Cualquier cambio en un pedido Controlado lo vuelve a "Para controlar".
+- **Cliente** (siempre lo confirma una persona; sin confirmar = rojo):
+  `ventas.clientes_identificadores` (teléfono, mail, contacto de WhatsApp,
+  CUIT → cliente; se alimenta sola al marcar Controlado, sin los mails de
+  NV) → CUIT de la ficha → contactos de Gestión → razón social parecida
+  (`_norm_razon` saca S.A., S.R.L., "Sociedad Anónima"…; ej. "Vassalli
+  Fabril SA" → Vassalli Fabril, no Comercial) → contacto de WhatsApp que
+  nombra la empresa → prefijo de códigos aprendido. Se precarga solo con
+  puntaje ≥ 0,85 y sin empate.
+- **Código del renglón**, en orden: código NV escrito y activo (o artículo
+  del Dragon en `public.ventas.articulo`, ej. SITER053) → equivalencias del
+  cliente (`ventas.clientes_equivalencias`: `codigo` IM-030324 → 20155G;
+  `prefijo` TA16004 → 16004) → prefijo deducido (amarillo, "Guardá la
+  regla") → OEM (`produccion.producto_oem`, normalizado) → historial del
+  cliente (`public.ventas` + `produccion.pedidos`) + medidas → búsqueda por
+  medidas. **El código del cliente es solo una referencia de ese cliente,
+  NO es OEM** (decisión de Ruben): "Guardar código del cliente" lo guarda
+  como equivalencia del cliente; nunca se escribe `produccion.producto_oem`.
+- **Medidas** (siempre que el renglón las trae): largo, carrera y tubo ±5 mm,
+  fuerza exacta. Distinto → rojo con las diferencias y los códigos que sí
+  coinciden ("Usar 24710"). La persona decide: "Es un cambio pedido" (la
+  fuerza pedida va a la observación: "20283: 360N") o "Descripción vieja:
+  usar catálogo". Dentro de la tolerancia solo informa.
+- **Cambios de fuerza o terminales NO crean código** (decisión de Ruben): la
+  base arma `observacion_auto` ("20155G: 1000N, terminal cárter ROTULA
+  PLASTICA CHINA R8x1.25") y se suma lo escrito a mano.
+- **Semáforo**: rojo bloquea (código inexistente, medidas, cliente sin
+  confirmar, falta cantidad o fecha, OC duplicada sin confirmar, NV +
+  PRUEBA ≠ cantidad, es consulta/postventa sin confirmar); amarillo
+  (confianza media/baja, sin precio, código deducido, cantidad impar en
+  50/50, fecha por "urgente", avisos de la carga) se acepta renglón por
+  renglón. "Controlado" exige 0 rojos y deja quién y cuándo.
+- **OC duplicada**: el número (sin ceros adelante) en
+  `produccion.pedidos.observaciones` del mismo cliente o en otro pedido
+  recibido no descartado → rojo "La OC 128803 ya está cargada: pedido NV
+  0002-00000665"; se sigue solo tildando la confirmación.
+- **Consultas/postventas**: la IA las marca (`tipo_detectado`), no arma
+  renglones; la pantalla ofrece "Abrir en el cotizador", Descartar o "Sí es
+  un pedido".
+- **CSV** (`src/lib/pedidos/csv.ts` arma las líneas; el archivo lo escribe
+  `pedidoDragonCsv` del cotizador): un archivo por base,
+  `PED-0012-NV.csv` / `PED-0012-PRUEBA.csv`. Reparto por cliente en
+  `ventas.clientes_ventas_config` (NV por defecto / PRUEBA / 50/50),
+  cambiable en el pedido ("Usar siempre … con este cliente"); 50/50 parte
+  cada renglón (impar → amarillo, se elige a mano). Observación única con
+  el PED primero: `PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas ·
+  urgente Cotrab`. **El Dragon acepta 50 caracteres**
+  (`configuracion.dragon_obs_max`, migración `20261220000011`): si no entra,
+  PED, OC y cambios se cortan con "…" ("PED-0012 · OC 005776 · 20155G:
+  1000N plásticas ch…"), observación general y transporte se sacan, y la
+  pantalla avisa cómo quedó. % descuento siempre (el de la
+  ficha, editable). Precio el del pedido. Entrega: la de la OC, si no hoy +
+  plazo de Configuración.
+- **Estados**: Leyendo → Para controlar → Controlado → CSV generado →
+  Ingresado (`actualizar_pedidos_recibidos()`, pg_cron
+  `ventas-pedidos-recibidos` cada 15 min: "PED-0012" en las observaciones de
+  `produccion.pedidos`) / Error de lectura / Descartado (con motivo, se
+  puede recuperar). Nunca DELETE.
+- **Prueba**: `npm run test:pedidos` (chat, zip, planilla, HEIC, CSV,
+  observación y mails; chats y mails inventados: los de clientes no se
+  suben, el repo es público).
+
+### Casilla de mail (etapa 2, migración `20261221000010`)
+
+Los pedidos que llegan a `pedidos.resortesnv@gmail.com` (reenviados por el
+equipo o escritos por el cliente) entran solos con origen `mail`, ya leídos
+y "Para controlar". Validación, control y CSV: lo de arriba, sin cambios.
+
+- **Apps Script** (`scripts/apps-script-pedidos-mail.gs`, con las
+  instrucciones arriba): en la cuenta de la casilla, activador cada 5 min.
+  Busca `in:inbox -label:Procesado` (sin avisos de Google), y por cada
+  mensaje: `iniciar` → sube los adjuntos con las URL firmadas (PUT) →
+  `listo`. Bien = etiqueta `Procesado`; mal = `Error` y reintenta; a los 3
+  fallos `Error/Revisar a mano` (ya no reintenta; sacarle la etiqueta para
+  probar de nuevo). URL y secreto en las Propiedades del script
+  (`VENTAS_URL`, `PEDIDOS_SECRET`), nunca en el código. Mensajes de la
+  propia casilla se saltean.
+- **Endpoints** (`src/app/api/pedidos-recibidos/mail/`, sin sesión:
+  `Authorization: Bearer PEDIDOS_MAIL_SECRET`, comparación de tiempo
+  constante, 401 si no; `src/lib/pedidos/mail-servidor.ts`). Empresa =
+  `PEDIDOS_MAIL_EMPRESA_ID`, si no `DRAGONFISH_EMPRESA_ID`, si no la única
+  de Configuración. `iniciar`: datos del mail + lista de adjuntos (sin
+  contenido, por el límite de 4,5 MB) → `ventas.mail_iniciar_pedido` crea
+  el pedido en **`recibiendo`** y devuelve una URL firmada por adjunto
+  (bucket `pedidos-recibidos`, upsert). `listo`: `mail_pedido_listo`
+  (Recibiendo → Leyendo), contesta enseguida y la lectura corre con
+  `after()` (`maxDuration` 300) → `mail_guardar_lectura` o
+  `mail_error_lectura`. Las funciones `mail_*` son **solo service_role**.
+- **Un mail entra una sola vez**: `mail_message_id` = cabecera
+  Message-ID (si no, `gmail:<id>`), único por empresa. Si llega de nuevo
+  devuelve el mismo PED (y si quedó "Recibiendo", deja volver a subir).
+- **Adjuntos ignorados** (`src/lib/pedidos/mail.ts`): imágenes de menos de
+  5 KB (logos de firma, `image001.jpg`), `.p7s`, `.ics`, `.vcf`,
+  `winmail.dat`.
+- **Lectura**: una sola para página y mail (`src/lib/pedidos/leer.ts`;
+  en la base `ventas._guardar_lectura(empresa, …)`, que usan
+  `guardar_lectura_pedido` y `mail_guardar_lectura`). El cuerpo va primero
+  como texto ("De / Para / Asunto" + cuerpo con el hilo); los adjuntos como
+  archivos. Un archivo que no llegó queda como aviso amarillo. La IA sabe
+  que en un hilo largo la OC adjunta manda y que sin OC ni cantidades es
+  consulta.
+- **Cliente** (además de la etapa 1): remitente directo → su mail como
+  pista (agenda de identificadores) y su dominio (`dominios`, solo si no
+  es gmail/hotmail/…): `_sugerir_clientes` suma "Mismo dominio de mail"
+  (0,8: sugiere, no precarga) contra la agenda y los contactos de Gestión.
+  **Reenviado por NV** (`mail_reenviado`: remitente `@resortesnv.com.ar` o
+  mail de un usuario de `public.usuarios`): el cliente es el remitente
+  original del cuerpo (`De: … [mailto:…]`, `From:`, `El … escribió:`;
+  `remitenteOriginal`), y quien reenvió queda como "cargado por" si es
+  usuario (si no, "Casilla de pedidos"; `cargado_por` ahora acepta null).
+  Ni la casilla (`configuracion.pedidos_mail_casilla`) ni los mails de NV
+  o de usuarios van nunca a la agenda del cliente (`controlar_pedido_recibido`).
+- **Pantalla**: lista con ícono de mail, asunto y remitente ("de X
+  (reenvió Juan)"), búsqueda también por asunto y mail, y aviso arriba si
+  hay pedidos "Recibiendo", "Leyendo" o con error hace más de 15 minutos
+  (`pedidos_recibidos_lista.trabado`). Control: a la izquierda la pestaña
+  "Mail" (encabezado, lo nuevo, el hilo citado plegado, adjuntos) y una
+  pestaña por adjunto. Un mail "Leyendo" lo lee el servidor: la pantalla
+  espera (refresca cada 8 s) y lo lee ella solo si pasan 5 minutos;
+  "Recibiendo" ofrece "Leer con lo que llegó".
+- **Variables**: `PEDIDOS_MAIL_SECRET` (la genera Ruben; Vercel y
+  Propiedades del script) y opcional `PEDIDOS_MAIL_EMPRESA_ID`.
+
 ## Pedido para el Dragon
 
 **Un solo lugar: `src/lib/dragon/pedido.ts`.** `armarPedidoDragon(doc)` (qué
@@ -530,4 +699,7 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261217000010 · Prospectos, fecha de entrega en el pedido, terminales con descripción, a desarrollar con solo observaciones (aplicada 15/12/2026)
 - [x] 20261218000010 · Fichas de producto: `datos_ficha`, fichas FIC-, envíos, links FIC, fichas adjuntas a la cotización, Ø vástago y cárter en a desarrollar (aplicada 16/12/2026)
 - [x] 20261219000010/011 · Revisiones COT-xxxx-R1 (Corregir, Reemplazada), Duplicar, Convertida por número + revisión (aplicadas 17/12/2026)
+- [x] 20261220000010 · Pedidos recibidos: lectura con IA, validación con semáforo, control y CSV NV/PRUEBA (aplicada 19/12/2026)
+- [x] 20261220000011 · Observación del Dragon: máximo 50 caracteres (aplicada 19/12/2026)
+- [x] 20261221000010 · Pedidos recibidos por mail: casilla de pedidos, estado Recibiendo, funciones mail_* (aplicada 19/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)
