@@ -84,10 +84,11 @@ export function ControlPedido({
     [router]
   );
 
-  // "Leyendo…": la lectura arranca sola al abrir el pedido.
+  // "Leyendo…": la lectura arranca sola al abrir el pedido. Un mail lo lee
+  // el servidor apenas llega: la pantalla espera (se actualiza cada 8 s) y
+  // solo lo lee ella si en 5 minutos no terminó. "Recibiendo" también espera.
   const lanzado = useRef(false);
-  useEffect(() => {
-    if (pedido.estado !== "leyendo" || lanzado.current) return;
+  const leer = useCallback(() => {
     lanzado.current = true;
     setLeyendo(true);
     fetch(`/api/pedidos/${id}/leer`, { method: "POST" })
@@ -97,10 +98,31 @@ export function ControlPedido({
       })
       .catch(() => toast.error("Se cortó la conexión mientras se leía. Recargá la página."))
       .finally(() => {
+        lanzado.current = false;
         setLeyendo(false);
         router.refresh();
       });
-  }, [id, pedido.estado, router]);
+  }, [id, router]);
+
+  /** Reintentar / Leer con lo que llegó: vuelve a "Leyendo…" y lee ya (también un mail). */
+  async function reintentar() {
+    if (await ejecutar(() => volverALeer(id))) leer();
+  }
+
+  useEffect(() => {
+    if (!["leyendo", "recibiendo"].includes(pedido.estado) || lanzado.current) return;
+    if (pedido.estado === "leyendo" && pedido.origen !== "mail") {
+      const t0 = setTimeout(leer, 0);
+      return () => clearTimeout(t0);
+    }
+    const t = setInterval(() => {
+      if (lanzado.current) return;
+      const minutos = (Date.now() - Date.parse(pedido.actualizado_en)) / 60_000;
+      if (pedido.estado === "leyendo" && minutos > 5) leer();
+      else router.refresh();
+    }, 8000);
+    return () => clearInterval(t);
+  }, [leer, pedido.estado, pedido.origen, pedido.actualizado_en, router]);
 
   async function buscarClientes(texto: string) {
     const { data, error } = await supabase.schema("ventas").rpc("buscar_clientes", { p_texto: texto, p_limite: 15 });
@@ -141,6 +163,27 @@ export function ControlPedido({
     pistas.cuit && `CUIT ${pistas.cuit}`,
   ].filter(Boolean);
 
+  // ---- Recibiendo (mail: el Apps Script todavía sube los adjuntos)
+  if (pedido.estado === "recibiendo" && !leyendo) {
+    return (
+      <div className="space-y-3 rounded-md border border-hud-line bg-hud-panel/60 p-6">
+        <div className="flex items-center gap-3">
+          <Loader2 className="size-5 animate-spin text-hud-cyan" />
+          <div>
+            <p className="font-semibold">Recibiendo el mail…</p>
+            <p className="text-sm text-muted-foreground">
+              La casilla de pedidos está subiendo los adjuntos{pedido.mail_asunto ? ` de “${pedido.mail_asunto}”` : ""}. Si en 15
+              minutos no avanza, se reintenta solo; si falla 3 veces queda en Gmail con la etiqueta “Error/Revisar a mano”.
+            </p>
+          </div>
+        </div>
+        <Button size="sm" variant="secondary" onClick={reintentar} disabled={ocupado}>
+          <RotateCcw className="size-4" /> Leer con lo que llegó
+        </Button>
+      </div>
+    );
+  }
+
   // ---- Leyendo / error de lectura
   if (leyendo || pedido.estado === "leyendo") {
     return (
@@ -170,7 +213,7 @@ export function ControlPedido({
               Error de lectura: {pedido.error_lectura}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => ejecutar(() => volverALeer(id))} disabled={ocupado}>
+              <Button size="sm" onClick={reintentar} disabled={ocupado}>
                 <RotateCcw className="size-4" /> Reintentar
               </Button>
               <Button size="sm" variant="secondary" onClick={() => ejecutar(() => cargarAMano(id))} disabled={ocupado}>

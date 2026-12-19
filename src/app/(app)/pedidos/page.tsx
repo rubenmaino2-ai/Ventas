@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CircleAlert, Plus } from "lucide-react";
+import { CircleAlert, Mail, Plus, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/sesion";
 import { claveDiaAR } from "@/lib/fechas";
@@ -28,6 +28,12 @@ type Fila = {
   pedido_dragon_base: string | null;
   renglones: number;
   archivos: number;
+  mail_asunto: string | null;
+  mail_de: string | null;
+  mail_de_nombre: string | null;
+  mail_reenviado: boolean;
+  mail_remitente_original: string | null;
+  trabado: boolean;
 };
 
 const TIPOS: Record<string, string> = { consulta: "Consulta", postventa: "Postventa", otro: "Otro" };
@@ -52,11 +58,22 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
   const q = f.q?.trim().replace(/[,()%]/g, " ");
   if (q) {
     const numero = q.match(/^(?:ped-?)?0*(\d+)$/i)?.[1];
-    const condiciones = [`cliente_razon_social.ilike.%${q}%`, `cliente_codigo.ilike.${q}%`, `oc_numero.ilike.%${q}%`];
+    const condiciones = [
+      `cliente_razon_social.ilike.%${q}%`,
+      `cliente_codigo.ilike.${q}%`,
+      `oc_numero.ilike.%${q}%`,
+      `mail_asunto.ilike.%${q}%`,
+      `mail_de.ilike.%${q}%`,
+      `mail_remitente_original.ilike.%${q}%`,
+    ];
     if (numero) condiciones.push(`numero.eq.${numero}`);
     consulta = consulta.or(condiciones.join(","));
   }
-  const { data, error } = await consulta;
+  // Mails que quedaron trabados (recibiendo, leyendo o con error hace más de 15 minutos).
+  const [{ data, error }, { data: trabados }] = await Promise.all([
+    consulta,
+    supabase.schema("ventas").from("pedidos_recibidos_lista").select("id_pedido_recibido, codigo, estado").eq("trabado", true).limit(20),
+  ]);
   const filas = (data ?? []) as Fila[];
 
   return (
@@ -99,9 +116,9 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
         </div>
         <div className="space-y-1">
           <Label htmlFor="q" className="text-xs text-muted-foreground">
-            Número, cliente u OC
+            Número, cliente, OC o mail
           </Label>
-          <Input id="q" name="q" defaultValue={f.q ?? ""} placeholder="Ej. PED-0012, Comat o 005776" />
+          <Input id="q" name="q" defaultValue={f.q ?? ""} placeholder="Ej. PED-0012, Comat, 005776 o el asunto del mail" />
         </div>
         <div className="flex gap-2">
           <Button type="submit" variant="secondary">
@@ -114,6 +131,25 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
           )}
         </div>
       </form>
+
+      {(trabados?.length ?? 0) > 0 && (
+        <div className="flex items-start gap-2 rounded-md border border-hud-warn/40 bg-hud-warn/10 p-3 text-sm text-hud-warn">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" />
+          <p>
+            {trabados!.length === 1 ? "Un pedido quedó trabado" : `${trabados!.length} pedidos quedaron trabados`} hace más
+            de 15 minutos (recibiendo el mail, leyendo o con error de lectura):{" "}
+            {trabados!.map((t, i) => (
+              <span key={t.id_pedido_recibido as string}>
+                {i > 0 && ", "}
+                <Link href={`/pedidos/${t.id_pedido_recibido}`} className="font-mono font-bold underline">
+                  {t.codigo as string}
+                </Link>
+              </span>
+            ))}
+            . Abrilo y tocá Reintentar o cargalo a mano.
+          </p>
+        </div>
+      )}
 
       {error && (
         <p className="flex items-start gap-2 text-sm text-destructive">
@@ -162,8 +198,26 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
                   )}
                 </td>
                 <td className="px-3 py-1.5 font-mono text-xs">{p.oc_numero ?? "—"}</td>
-                <td className="px-3 py-1.5 text-xs text-muted-foreground">
-                  {p.origen === "mail" ? "Mail" : "Carga"} · {p.archivos} archivo{p.archivos === 1 ? "" : "s"}
+                <td className="max-w-[280px] px-3 py-1.5 text-xs text-muted-foreground">
+                  {p.origen === "mail" ? (
+                    <span className="block" title={[p.mail_asunto, p.mail_de].filter(Boolean).join(" · ")}>
+                      <span className="flex items-center gap-1">
+                        <Mail className="size-3.5 shrink-0 text-hud-cyan" />
+                        <span className="truncate text-foreground">{p.mail_asunto || "(sin asunto)"}</span>
+                      </span>
+                      <span className="block truncate">
+                        {p.mail_reenviado
+                          ? `de ${p.mail_remitente_original ?? "?"} (reenvió ${p.mail_de_nombre || p.mail_de})`
+                          : (p.mail_de_nombre || p.mail_de)}
+                        {p.archivos > 0 && ` · ${p.archivos} adjunto${p.archivos === 1 ? "" : "s"}`}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1">
+                      <Upload className="size-3.5 shrink-0" />
+                      Carga · {p.archivos} archivo{p.archivos === 1 ? "" : "s"}
+                    </span>
+                  )}
                 </td>
                 <td className="px-3 py-1.5 text-xs">{p.cargado_por_nombre}</td>
                 <td className="px-3 py-1.5 text-right tabular-nums">{p.renglones}</td>

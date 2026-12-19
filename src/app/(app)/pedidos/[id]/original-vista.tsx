@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronRight, ExternalLink, Mail, Paperclip, ZoomIn, ZoomOut } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatFechaISO } from "@/lib/formato";
+import { claveDiaAR } from "@/lib/fechas";
 import type { VistaOriginal } from "@/lib/pedidos/original";
 import type { MensajeChat } from "@/lib/pedidos/whatsapp-chat";
 
@@ -51,6 +52,8 @@ export function OriginalVista({ vistas }: { vistas: VistaOriginal[] }) {
 function Contenido({ v }: { v: VistaOriginal }) {
   const [zoom, setZoom] = useState(1);
   switch (v.tipo) {
+    case "mail":
+      return <MailVista v={v} />;
     case "chat":
       return <Burbujas mensajes={v.mensajes} />;
     case "texto":
@@ -136,6 +139,59 @@ function Burbujas({ mensajes }: { mensajes: MensajeChat[] }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** Mail: encabezado, lo nuevo, el hilo citado plegado y los adjuntos (cada uno en su pestaña). */
+function MailVista({ v }: { v: Extract<VistaOriginal, { tipo: "mail" }> }) {
+  const lineasCitado = v.citado ? v.citado.split("\n").length : 0;
+  return (
+    <div className="space-y-3 p-3 text-sm">
+      <div className="space-y-0.5 rounded-md border border-hud-line bg-white/5 p-2 text-xs">
+        <p className="flex items-center gap-1.5 font-semibold text-foreground">
+          <Mail className="size-3.5 text-hud-cyan" /> {v.asunto || "(sin asunto)"}
+        </p>
+        <p>
+          <span className="text-muted-foreground">De:</span> {v.de}
+        </p>
+        {v.para && (
+          <p className="truncate" title={v.para}>
+            <span className="text-muted-foreground">Para:</span> {v.para}
+          </p>
+        )}
+        {v.fecha && (
+          <p>
+            <span className="text-muted-foreground">Fecha:</span> {formatFechaISO(claveDiaAR(v.fecha))}{" "}
+            {new Date(v.fecha).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" })}
+          </p>
+        )}
+        {v.reenviado && <p className="text-hud-warn">{v.reenviado}</p>}
+        {v.adjuntos.length > 0 && (
+          <p className="flex flex-wrap items-center gap-1 pt-1">
+            <Paperclip className="size-3.5 text-muted-foreground" />
+            {v.adjuntos.map((a, i) => (
+              <span key={i} className="rounded bg-white/10 px-1.5">
+                {a}
+              </span>
+            ))}
+          </p>
+        )}
+      </div>
+      {v.nuevo ? (
+        <pre className="whitespace-pre-wrap font-sans">{v.nuevo}</pre>
+      ) : (
+        !v.citado && <p className="text-muted-foreground">(El mail no tiene texto.)</p>
+      )}
+      {v.citado && (
+        <details className="group rounded-md border border-hud-line" open={!v.nuevo}>
+          <summary className="flex cursor-pointer list-none items-center gap-1 px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
+            Mail citado o reenviado ({lineasCitado} línea{lineasCitado === 1 ? "" : "s"})
+          </summary>
+          <pre className="whitespace-pre-wrap border-t border-hud-line p-2 font-sans text-xs text-muted-foreground">{v.citado}</pre>
+        </details>
+      )}
     </div>
   );
 }

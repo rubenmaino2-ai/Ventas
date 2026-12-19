@@ -2,6 +2,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { read as leerLibroExcel, utils as excelUtils } from "xlsx";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leerChatWhatsapp, pareceChatWhatsapp, type MensajeChat } from "./whatsapp-chat.ts";
+import { partirCitado } from "./mail.ts";
 
 /**
  * Lo que se muestra a la izquierda de la pantalla de control: el ORIGINAL
@@ -10,6 +11,19 @@ import { leerChatWhatsapp, pareceChatWhatsapp, type MensajeChat } from "./whatsa
  */
 
 export type VistaOriginal =
+  | {
+      tipo: "mail";
+      titulo: string;
+      de: string;
+      para: string | null;
+      asunto: string | null;
+      fecha: string | null;
+      reenviado: string | null; // "Reenviado por … · cliente: …"
+      nuevo: string;
+      citado: string;
+      adjuntos: string[];
+      url: null;
+    }
   | { tipo: "chat"; titulo: string; mensajes: MensajeChat[]; url: string | null }
   | { tipo: "texto"; titulo: string; texto: string; url: string | null }
   | { tipo: "pdf"; titulo: string; url: string | null }
@@ -42,12 +56,43 @@ function vistaPlanilla(titulo: string, datos: Uint8Array, url: string | null): V
   return { tipo: "planilla", titulo, hojas, url };
 }
 
+export type MailOriginal = {
+  mail_de: string | null;
+  mail_de_nombre: string | null;
+  mail_para: string | null;
+  mail_asunto: string | null;
+  mail_fecha: string | null;
+  mail_cuerpo: string | null;
+  mail_reenviado: boolean | null;
+  mail_remitente_original: string | null;
+};
+
 export async function armarOriginal(
   admin: SupabaseClient | null,
   archivos: Archivo[],
-  textoPegado: string | null
+  textoPegado: string | null,
+  mail: MailOriginal | null = null
 ): Promise<VistaOriginal[]> {
   const vistas: VistaOriginal[] = [];
+  // Mail: primero el cuerpo (hilo citado plegado) con la lista de adjuntos.
+  if (mail) {
+    const { nuevo, citado } = partirCitado(mail.mail_cuerpo ?? "");
+    vistas.push({
+      tipo: "mail",
+      titulo: "Mail",
+      de: mail.mail_de_nombre ? `${mail.mail_de_nombre} <${mail.mail_de ?? ""}>` : (mail.mail_de ?? ""),
+      para: mail.mail_para,
+      asunto: mail.mail_asunto,
+      fecha: mail.mail_fecha,
+      reenviado: mail.mail_reenviado
+        ? `Lo reenvió alguien de NV · cliente: ${mail.mail_remitente_original ?? "no se encontró el remitente original"}`
+        : null,
+      nuevo,
+      citado,
+      adjuntos: archivos.map((a) => a.nombre),
+      url: null,
+    });
+  }
   for (const a of archivos) {
     let url: string | null = null;
     if (admin) {

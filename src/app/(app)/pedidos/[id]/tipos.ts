@@ -99,6 +99,9 @@ export type PedidoRecibido = {
   motivos: Motivo[];
   cargado_por_nombre: string;
   cargado_en: string;
+  actualizado_en: string;
+  mail_asunto: string | null;
+  mail_de: string | null;
   controlado_por_nombre: string | null;
   controlado_en: string | null;
   csv_generado_en: string | null;

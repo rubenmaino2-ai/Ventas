@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { armarOriginal } from "@/lib/pedidos/original";
+import { armarOriginal, type MailOriginal } from "@/lib/pedidos/original";
 import { EstadoPedido } from "../estado";
 import { ControlPedido } from "./control";
 import type { InsumoTerminal, PedidoRecibido } from "./tipos";
@@ -25,9 +25,18 @@ export default async function PedidoPage({ params }: { params: Promise<{ id: str
       .eq("id_pedido_recibido", id)
       .eq("activo", true)
       .order("orden"),
-    ventas.from("pedidos_recibidos").select("texto_pegado").eq("id_pedido_recibido", id).maybeSingle(),
+    ventas
+      .from("pedidos_recibidos")
+      .select("texto_pegado, origen, mail_de, mail_de_nombre, mail_para, mail_asunto, mail_fecha, mail_cuerpo, mail_reenviado, mail_remitente_original")
+      .eq("id_pedido_recibido", id)
+      .maybeSingle(),
   ]);
-  const original = await armarOriginal(createAdminClient(), archivos ?? [], (extra?.texto_pegado as string | null) ?? null);
+  const original = await armarOriginal(
+    createAdminClient(),
+    archivos ?? [],
+    (extra?.texto_pegado as string | null) ?? null,
+    extra?.origen === "mail" ? (extra as MailOriginal) : null
+  );
 
   return (
     <div className="space-y-4">

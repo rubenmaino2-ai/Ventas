@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 
 export const ESTADOS_PEDIDO: Record<string, string> = {
+  recibiendo: "Recibiendo mail…",
   leyendo: "Leyendo…",
   error_lectura: "Error de lectura",
   para_controlar: "Para controlar",
@@ -11,6 +12,7 @@ export const ESTADOS_PEDIDO: Record<string, string> = {
 };
 
 const COLOR_ESTADO: Record<string, string> = {
+  recibiendo: "bg-hud-cyan/15 text-hud-cyan",
   leyendo: "bg-hud-cyan/15 text-hud-cyan",
   error_lectura: "bg-destructive/15 text-destructive",
   para_controlar: "bg-hud-warn/15 text-hud-warn",
