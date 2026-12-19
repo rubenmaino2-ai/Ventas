@@ -223,6 +223,9 @@ export function errorDeApi(e: unknown): ErrorLectura {
     if (estado === 404) return new ErrorLectura("El modelo de IA configurado no existe: revisá ANTHROPIC_MODEL en Vercel.", detalle);
     if (estado === 413) return new ErrorLectura("Los archivos son demasiado grandes para leerlos juntos. Probá con menos o más livianos.", detalle);
     if (estado === 429 || estado === 529 || estado >= 500) return new ErrorLectura("La IA no respondió (está saturada), probá de nuevo en un rato.", detalle);
+    if (/credit balance|billing/i.test(e.message)) {
+      return new ErrorLectura("La cuenta de la IA se quedó sin saldo: hay que cargar crédito en platform.claude.com (Plans & Billing). Mientras, cargá los renglones a mano.", detalle);
+    }
     if (estado === 400) {
       if (/pdf|document/i.test(e.message)) return new ErrorLectura("La IA no pudo abrir un PDF (¿protegido con clave o dañado?). Mandalo como foto o cargá los renglones a mano.", detalle);
       if (/image/i.test(e.message)) return new ErrorLectura("La IA no pudo abrir una imagen. Probá sacarla de nuevo o mandala como captura.", detalle);
