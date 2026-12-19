@@ -76,7 +76,11 @@ function textoDe(datos: Uint8Array): string {
   return t.length > MAX_TEXTO ? t.slice(-MAX_TEXTO) : t; // del chat interesa lo último
 }
 
-export function armarMaterial(archivos: ArchivoBajado[], textoPegado: string | null): Material {
+export function armarMaterial(
+  archivos: ArchivoBajado[],
+  textoPegado: string | null,
+  opciones: { titulo?: string; primero?: boolean } = {}
+): Material {
   const bloques: BloqueEntrada[] = [];
   const avisos: Aviso[] = [];
   let chat: ChatLeido | null = null;
@@ -154,8 +158,11 @@ export function armarMaterial(archivos: ArchivoBajado[], textoPegado: string | n
     }
   };
 
+  // El cuerpo de un mail va primero (los adjuntos se entienden con él); el texto pegado, al final.
+  const titulo = opciones.titulo ?? "Texto pegado";
+  if (opciones.primero && textoPegado?.trim()) agregarTexto(titulo, textoPegado.trim().slice(0, MAX_TEXTO));
   for (const a of archivos) procesar(a.nombre, a.tipo, a.datos, a.lectura);
-  if (textoPegado?.trim()) agregarTexto("Texto pegado", textoPegado.trim().slice(-MAX_TEXTO));
+  if (!opciones.primero && textoPegado?.trim()) agregarTexto(titulo, textoPegado.trim().slice(-MAX_TEXTO));
 
   const c = chat as ChatLeido | null;
   if (c?.documentoOmitido && documentos === 0) {
