@@ -585,6 +585,12 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   coinciden ("Usar 24710"). La persona decide: "Es un cambio pedido" (la
   fuerza pedida va a la observación: "20283: 360N") o "Descripción vieja:
   usar catálogo". Dentro de la tolerancia solo informa.
+- **Ver precios** (botón debajo del precio de cada renglón, migración
+  `20261223000010`): `ventas.precios_anteriores_renglon(id_renglon)` →
+  últimas 3 facturas del cliente de ese código (`public.ventas`; neto =
+  (total − IVA) / cantidad, ya con su descuento; notas de crédito afuera),
+  últimas 3 cotizaciones enviadas y el precio de su lista. Solo lectura;
+  "Usar" copia el precio sin IVA al renglón. Sin cliente elegido avisa.
 - **Cambios de fuerza o terminales NO crean código** (decisión de Ruben): la
   base arma `observacion_auto` ("20155G: 1000N, terminal cárter ROTULA
   PLASTICA CHINA R8x1.25") y se suma lo escrito a mano.
@@ -734,4 +740,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261220000011 · Observación del Dragon: máximo 50 caracteres (aplicada 19/12/2026)
 - [x] 20261221000010 · Pedidos recibidos por mail: casilla de pedidos, estado Recibiendo, funciones mail_* (aplicada 19/12/2026)
 - [x] 20261222000010 · Pedidos recibidos: error_detalle, razón social abreviada (aplicada 19/12/2026)
+- [x] 20261223000010 · Pedidos recibidos: "Ver precios" por renglón (aplicada 19/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

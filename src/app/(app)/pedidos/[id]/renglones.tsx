@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Check, Plus, Search, Trash2, Undo2 } from "lucide-react";
+import { Check, History, Plus, Search, Trash2, Undo2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import { formatNumero, leerNumero } from "@/lib/formato";
+import { formatFechaISO, formatNumero, formatPesos, leerNumero } from "@/lib/formato";
 import { Button } from "@/components/ui/button";
 import { Buscador } from "../../cotizaciones/buscador";
 import {
@@ -161,6 +161,7 @@ function Fila({
 }) {
   const id = pedido.id_pedido_recibido;
   const [buscando, setBuscando] = useState(false);
+  const [verPrecios, setVerPrecios] = useState(false);
   const supabase = useMemo(() => createClient(), []);
   const codigo = r.articulo_dragon ?? r.codigo_nv ?? "";
   const p = r.producto;
@@ -269,6 +270,17 @@ function Fila({
             placeholder="Sin precio"
             onGuardar={(v) => guardar(r, { precio: v === "" ? null : leerNumero(v) })}
           />
+          {codigo && (
+            <button
+              type="button"
+              className="flex items-center gap-1 px-1.5 text-[11px] text-hud-cyan hover:underline"
+              onClick={() => setVerPrecios((v) => !v)}
+              aria-expanded={verPrecios}
+            >
+              <History className="size-3" />
+              {verPrecios ? "Ocultar precios" : "Ver precios"}
+            </button>
+          )}
         </td>
         <td className="px-1 py-1">
           <Campo
@@ -340,6 +352,14 @@ function Fila({
             </p>
           )}
           <Motivos motivos={r.motivos} />
+          {verPrecios && (
+            <PreciosAnteriores
+              idRenglon={r.id_renglon}
+              precioActual={r.precio}
+              onUsar={editable ? (precio) => guardar(r, { precio }, `Precio: ${formatPesos(precio)}.`) : undefined}
+              onCerrar={() => setVerPrecios(false)}
+            />
+          )}
           {editable && (
             <div className="mt-1 flex flex-wrap gap-1.5">
               {medidas && (
@@ -414,6 +434,132 @@ function medidasCatalogo(p: NonNullable<RenglonRecibido["producto"]>): string {
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+type PrecioAnterior = {
+  fecha: string;
+  comprobante?: string;
+  codigo?: string;
+  estado?: string;
+  cantidad: number;
+  descuento_pct?: number;
+  precio_neto: number;
+  precio_final: number;
+};
+type Precios = {
+  sin_cliente?: boolean;
+  sin_codigo?: boolean;
+  codigo?: string;
+  facturas?: PrecioAnterior[];
+  cotizaciones?: PrecioAnterior[];
+  lista?: { lista: string; precio_neto: number | null; precio_final: number | null } | null;
+};
+
+/**
+ * "Ver precios": últimas 3 facturas del cliente de ese código, últimas 3
+ * cotizaciones y el precio de su lista (ventas.precios_anteriores_renglon).
+ * Solo muestra; "Usar" copia el precio sin IVA al renglón.
+ */
+function PreciosAnteriores({
+  idRenglon,
+  precioActual,
+  onUsar,
+  onCerrar,
+}: {
+  idRenglon: string;
+  precioActual: number | null;
+  onUsar?: (precio: number) => void;
+  onCerrar: () => void;
+}) {
+  const supabase = useMemo(() => createClient(), []);
+  const [datos, setDatos] = useState<Precios | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    supabase
+      .schema("ventas")
+      .rpc("precios_anteriores_renglon", { p_id_renglon: idRenglon })
+      .then(({ data, error: e }) => {
+        if (!vivo) return;
+        if (e) setError(e.message);
+        else setDatos(data as Precios);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [supabase, idRenglon]);
+
+  const usar = (n: number) =>
+    onUsar && n !== precioActual ? (
+      <Button size="xs" variant="outline" className="h-5 px-1.5 text-[10px]" onClick={() => onUsar(n)}>
+        Usar
+      </Button>
+    ) : null;
+
+  const fila = (x: PrecioAnterior, etiqueta: string) => (
+    <tr key={etiqueta} className="border-t border-hud-line/40">
+      <td className="py-0.5 pr-3">{formatFechaISO(x.fecha)}</td>
+      <td className="py-0.5 pr-3 font-mono">{etiqueta}</td>
+      <td className="py-0.5 pr-3 text-right">{formatNumero(x.cantidad)} u.</td>
+      <td className="py-0.5 pr-3 text-right font-semibold">{formatPesos(x.precio_neto)}</td>
+      <td className="py-0.5 pr-3 text-right text-muted-foreground">{formatPesos(x.precio_final)} c/IVA</td>
+      <td className="py-0.5">{usar(x.precio_neto)}</td>
+    </tr>
+  );
+
+  return (
+    <div className="mt-1.5 max-w-3xl rounded border border-hud-cyan/40 bg-hud-panel-alt/60 p-2 text-xs">
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-semibold text-hud-cyan">Precios anteriores {datos?.codigo ? `del ${datos.codigo}` : ""} (sin IVA)</span>
+        <button type="button" className="text-muted-foreground hover:text-foreground" onClick={onCerrar}>
+          Cerrar
+        </button>
+      </div>
+      {error ? (
+        <p className="text-destructive">{error}</p>
+      ) : !datos ? (
+        <p className="text-muted-foreground">Buscando…</p>
+      ) : datos.sin_cliente ? (
+        <p className="text-muted-foreground">Elegí el cliente del pedido para ver sus compras anteriores.</p>
+      ) : datos.sin_codigo ? (
+        <p className="text-muted-foreground">El renglón no tiene código.</p>
+      ) : (
+        <div className="space-y-1.5">
+          <div>
+            <p className="text-mono-label text-[10px] text-muted-foreground">Últimas compras (facturas del Dragon, con su descuento)</p>
+            {datos.facturas?.length ? (
+              <table>
+                <tbody>{datos.facturas.map((f) => fila(f, f.comprobante ?? ""))}</tbody>
+              </table>
+            ) : (
+              <p className="text-muted-foreground">Este cliente nunca compró este código.</p>
+            )}
+          </div>
+          {!!datos.cotizaciones?.length && (
+            <div>
+              <p className="text-mono-label text-[10px] text-muted-foreground">Últimas cotizaciones (precio antes del descuento general)</p>
+              <table>
+                <tbody>
+                  {datos.cotizaciones.map((c) =>
+                    fila(c, `${c.codigo ?? ""}${c.descuento_pct ? ` (−${formatNumero(c.descuento_pct)} %)` : ""}`)
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {datos.lista?.precio_neto != null && (
+            <p className="flex items-center gap-2">
+              <span className="text-muted-foreground">Lista {datos.lista.lista}:</span>
+              <span className="font-semibold">{formatPesos(datos.lista.precio_neto)}</span>
+              <span className="text-muted-foreground">({formatPesos(datos.lista.precio_final)} c/IVA, sin descuento)</span>
+              {usar(datos.lista.precio_neto)}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function Motivos({ motivos }: { motivos: Motivo[] }) {
