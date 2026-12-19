@@ -147,3 +147,125 @@ test("CSV solo NV: un archivo", () => {
   assert.deepEqual(r.archivos.map((a) => a.nombre), ["PED-0012-NV.csv"]);
   assert.throws(() => armarArchivosPedido({ ...PED, cliente_codigo: null }, "20261219"), /cliente/);
 });
+
+// ---------------------------------------------------------------------
+// Casilla de mail (etapa 2). Mails inventados.
+// ---------------------------------------------------------------------
+import {
+  adjuntoIgnorado,
+  claseAdjunto,
+  remitenteOriginal,
+  pistasMail,
+  limpiarEmails,
+  partirCitado,
+  mailParaIA,
+} from "../src/lib/pedidos/mail.ts";
+
+const CASILLA = "pedidos.resortesnv@gmail.com";
+
+const REENVIO_OUTLOOK = [
+  "Te paso la OC de Vassalli",
+  "",
+  "Saludos, Juan",
+  "",
+  "-----Mensaje original-----",
+  "De: Natalia Pérez [mailto:nperez@vassalli.com.ar]",
+  "Enviado el: jueves, 18 de diciembre de 2026 10:15",
+  "Para: Ventas NV <ventas@resortesnv.com.ar>",
+  "Asunto: OC 128803",
+  "",
+  "Adjunto OC 128803.",
+].join("\n");
+
+const REENVIO_GMAIL = [
+  "---------- Forwarded message ---------",
+  "De: Compras Quiromed <compras@quiromed.com.ar>",
+  "Date: mié, 17 dic 2026 a las 16:02",
+  "Subject: OC 17620",
+  "To: <juan@resortesnv.com.ar>",
+  "",
+  "Buenas tardes, adjunto la orden de compra 17620.",
+].join("\n");
+
+const RESPUESTA = [
+  "Confirmo, mandame 4 del que me cotizaste.",
+  "",
+  "El jue, 18 dic 2026 a las 9:30, Ventas NV <ventas@resortesnv.com.ar>",
+  "escribió:",
+  "> Te cotizamos el 20155G a $65.000 + IVA.",
+  ">",
+  "> El mié, 17 dic 2026, Pepe <pepe@taller.com.ar> escribió:",
+  ">> ¿Tienen resorte para Sandero?",
+].join("\n");
+
+test("mail: adjuntos de firma (< 5 KB) y .p7s no se suben", () => {
+  assert.equal(adjuntoIgnorado({ nombre: "image001.jpg", tipo: "image/jpeg", tamano: 3100 }), true);
+  assert.equal(adjuntoIgnorado({ nombre: "foto-oc.jpg", tipo: "image/jpeg", tamano: 180_000 }), false);
+  assert.equal(adjuntoIgnorado({ nombre: "OC 128803.pdf", tipo: "application/pdf", tamano: 2000 }), false);
+  assert.equal(adjuntoIgnorado({ nombre: "smime.p7s", tipo: "application/pkcs7-signature", tamano: 4000 }), true);
+  assert.equal(claseAdjunto("Pedido.xlsx", null), "planilla");
+  assert.equal(claseAdjunto("scan", "application/pdf"), "pdf");
+});
+
+test("mail: remitente original de un reenvío (Outlook, Gmail) y de una respuesta", () => {
+  assert.equal(remitenteOriginal(REENVIO_OUTLOOK, CASILLA), "nperez@vassalli.com.ar");
+  assert.equal(remitenteOriginal(REENVIO_GMAIL, CASILLA), "compras@quiromed.com.ar");
+  // "El … escribió:" en dos líneas; el de NV se saltea → el cliente del hilo.
+  assert.equal(remitenteOriginal(RESPUESTA, CASILLA), "pepe@taller.com.ar");
+  assert.equal(remitenteOriginal("Hola, sin reenvío", CASILLA), null);
+});
+
+test("mail: pistas del cliente (directo, reenviado por NV, dominio genérico)", () => {
+  const base = { de_nombre: null, para: CASILLA, asunto: "OC", fecha: null, cuerpo: "" };
+  assert.deepEqual(pistasMail({ ...base, de: "nperez@vassalli.com.ar", reenviado: false, remitente_original: null }, CASILLA), {
+    emails: ["nperez@vassalli.com.ar"],
+    dominios: ["vassalli.com.ar"],
+  });
+  assert.deepEqual(
+    pistasMail({ ...base, de: "juan@resortesnv.com.ar", reenviado: true, remitente_original: "compras@quiromed.com.ar" }, CASILLA),
+    { emails: ["compras@quiromed.com.ar"], dominios: ["quiromed.com.ar"] }
+  );
+  // Gmail: el mail sirve, el dominio no.
+  assert.deepEqual(pistasMail({ ...base, de: "pepe.taller@gmail.com", reenviado: false, remitente_original: null }, CASILLA), {
+    emails: ["pepe.taller@gmail.com"],
+    dominios: [],
+  });
+  // Reenviado sin encontrar el original: no hay pista (nunca el de NV).
+  assert.deepEqual(pistasMail({ ...base, de: "juan@resortesnv.com.ar", reenviado: true, remitente_original: null }, CASILLA), {
+    emails: [],
+    dominios: [],
+  });
+  assert.deepEqual(
+    limpiarEmails(["Compras@Quiromed.com.ar", CASILLA, "juan@resortesnv.com.ar", "juan.nv@gmail.com"], CASILLA, ["juan.nv@gmail.com"]),
+    ["compras@quiromed.com.ar"]
+  );
+});
+
+test("mail: lo nuevo arriba, el hilo citado aparte", () => {
+  const r = partirCitado(RESPUESTA);
+  assert.equal(r.nuevo, "Confirmo, mandame 4 del que me cotizaste.");
+  assert.ok(r.citado.startsWith("El jue, 18 dic 2026"));
+  const f = partirCitado(REENVIO_GMAIL);
+  assert.equal(f.nuevo, "");
+  assert.ok(f.citado.includes("orden de compra 17620"));
+  assert.equal(partirCitado(REENVIO_OUTLOOK).nuevo, "Te paso la OC de Vassalli\n\nSaludos, Juan");
+  assert.deepEqual(partirCitado("Solo texto"), { nuevo: "Solo texto", citado: "" });
+});
+
+test("mail: texto para la IA con encabezado, aviso de reenvío y cuerpo primero", () => {
+  const t = mailParaIA({
+    de: "juan@resortesnv.com.ar",
+    de_nombre: "Juan",
+    para: CASILLA,
+    asunto: "Fwd: OC 17620",
+    fecha: "2026-12-18T13:00:00.000Z",
+    cuerpo: REENVIO_GMAIL,
+    reenviado: true,
+    remitente_original: "compras@quiromed.com.ar",
+  });
+  assert.ok(t.startsWith("De: Juan <juan@resortesnv.com.ar>\nPara: "));
+  assert.ok(t.includes("el cliente es el remitente original compras@quiromed.com.ar"));
+  const m = armarMaterial([], t, { titulo: "Mail", primero: true });
+  assert.equal(m.bloques[0].type, "text");
+  assert.ok(m.bloques[0].text.startsWith("--- Mail ---\nDe: Juan"));
+});

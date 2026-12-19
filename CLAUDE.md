@@ -589,9 +589,70 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   `ventas-pedidos-recibidos` cada 15 min: "PED-0012" en las observaciones de
   `produccion.pedidos`) / Error de lectura / Descartado (con motivo, se
   puede recuperar). Nunca DELETE.
-- **Prueba**: `npm run test:pedidos` (chat, zip, planilla, HEIC, CSV y
-  observación; chats inventados: los de clientes no se suben, el repo es
-  público).
+- **Prueba**: `npm run test:pedidos` (chat, zip, planilla, HEIC, CSV,
+  observación y mails; chats y mails inventados: los de clientes no se
+  suben, el repo es público).
+
+### Casilla de mail (etapa 2, migración `20261221000010`)
+
+Los pedidos que llegan a `pedidos.resortesnv@gmail.com` (reenviados por el
+equipo o escritos por el cliente) entran solos con origen `mail`, ya leídos
+y "Para controlar". Validación, control y CSV: lo de arriba, sin cambios.
+
+- **Apps Script** (`scripts/apps-script-pedidos-mail.gs`, con las
+  instrucciones arriba): en la cuenta de la casilla, activador cada 5 min.
+  Busca `in:inbox -label:Procesado` (sin avisos de Google), y por cada
+  mensaje: `iniciar` → sube los adjuntos con las URL firmadas (PUT) →
+  `listo`. Bien = etiqueta `Procesado`; mal = `Error` y reintenta; a los 3
+  fallos `Error/Revisar a mano` (ya no reintenta; sacarle la etiqueta para
+  probar de nuevo). URL y secreto en las Propiedades del script
+  (`VENTAS_URL`, `PEDIDOS_SECRET`), nunca en el código. Mensajes de la
+  propia casilla se saltean.
+- **Endpoints** (`src/app/api/pedidos-recibidos/mail/`, sin sesión:
+  `Authorization: Bearer PEDIDOS_MAIL_SECRET`, comparación de tiempo
+  constante, 401 si no; `src/lib/pedidos/mail-servidor.ts`). Empresa =
+  `PEDIDOS_MAIL_EMPRESA_ID`, si no `DRAGONFISH_EMPRESA_ID`, si no la única
+  de Configuración. `iniciar`: datos del mail + lista de adjuntos (sin
+  contenido, por el límite de 4,5 MB) → `ventas.mail_iniciar_pedido` crea
+  el pedido en **`recibiendo`** y devuelve una URL firmada por adjunto
+  (bucket `pedidos-recibidos`, upsert). `listo`: `mail_pedido_listo`
+  (Recibiendo → Leyendo), contesta enseguida y la lectura corre con
+  `after()` (`maxDuration` 300) → `mail_guardar_lectura` o
+  `mail_error_lectura`. Las funciones `mail_*` son **solo service_role**.
+- **Un mail entra una sola vez**: `mail_message_id` = cabecera
+  Message-ID (si no, `gmail:<id>`), único por empresa. Si llega de nuevo
+  devuelve el mismo PED (y si quedó "Recibiendo", deja volver a subir).
+- **Adjuntos ignorados** (`src/lib/pedidos/mail.ts`): imágenes de menos de
+  5 KB (logos de firma, `image001.jpg`), `.p7s`, `.ics`, `.vcf`,
+  `winmail.dat`.
+- **Lectura**: una sola para página y mail (`src/lib/pedidos/leer.ts`;
+  en la base `ventas._guardar_lectura(empresa, …)`, que usan
+  `guardar_lectura_pedido` y `mail_guardar_lectura`). El cuerpo va primero
+  como texto ("De / Para / Asunto" + cuerpo con el hilo); los adjuntos como
+  archivos. Un archivo que no llegó queda como aviso amarillo. La IA sabe
+  que en un hilo largo la OC adjunta manda y que sin OC ni cantidades es
+  consulta.
+- **Cliente** (además de la etapa 1): remitente directo → su mail como
+  pista (agenda de identificadores) y su dominio (`dominios`, solo si no
+  es gmail/hotmail/…): `_sugerir_clientes` suma "Mismo dominio de mail"
+  (0,8: sugiere, no precarga) contra la agenda y los contactos de Gestión.
+  **Reenviado por NV** (`mail_reenviado`: remitente `@resortesnv.com.ar` o
+  mail de un usuario de `public.usuarios`): el cliente es el remitente
+  original del cuerpo (`De: … [mailto:…]`, `From:`, `El … escribió:`;
+  `remitenteOriginal`), y quien reenvió queda como "cargado por" si es
+  usuario (si no, "Casilla de pedidos"; `cargado_por` ahora acepta null).
+  Ni la casilla (`configuracion.pedidos_mail_casilla`) ni los mails de NV
+  o de usuarios van nunca a la agenda del cliente (`controlar_pedido_recibido`).
+- **Pantalla**: lista con ícono de mail, asunto y remitente ("de X
+  (reenvió Juan)"), búsqueda también por asunto y mail, y aviso arriba si
+  hay pedidos "Recibiendo", "Leyendo" o con error hace más de 15 minutos
+  (`pedidos_recibidos_lista.trabado`). Control: a la izquierda la pestaña
+  "Mail" (encabezado, lo nuevo, el hilo citado plegado, adjuntos) y una
+  pestaña por adjunto. Un mail "Leyendo" lo lee el servidor: la pantalla
+  espera (refresca cada 8 s) y lo lee ella solo si pasan 5 minutos;
+  "Recibiendo" ofrece "Leer con lo que llegó".
+- **Variables**: `PEDIDOS_MAIL_SECRET` (la genera Ruben; Vercel y
+  Propiedades del script) y opcional `PEDIDOS_MAIL_EMPRESA_ID`.
 
 ## Pedido para el Dragon
 
@@ -640,4 +701,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261219000010/011 · Revisiones COT-xxxx-R1 (Corregir, Reemplazada), Duplicar, Convertida por número + revisión (aplicadas 17/12/2026)
 - [x] 20261220000010 · Pedidos recibidos: lectura con IA, validación con semáforo, control y CSV NV/PRUEBA (aplicada 19/12/2026)
 - [x] 20261220000011 · Observación del Dragon: máximo 50 caracteres (aplicada 19/12/2026)
+- [x] 20261221000010 · Pedidos recibidos por mail: casilla de pedidos, estado Recibiendo, funciones mail_* (aplicada 19/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)
