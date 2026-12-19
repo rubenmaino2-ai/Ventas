@@ -524,6 +524,21 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   hasta 16 en todo el esquema y con 22 rechazaba TODA lectura con un 400
   (PED-0001/0002, 19/12/2026). Textos = string ("" = no figura), números
   opcionales; `normalizarLectura` los pasa a null. La prueba lo controla.
+- **Lector simple, sin IA** (`src/lib/pedidos/lector-simple.ts`, gratis):
+  va PRIMERO. Busca código NV (5 cifras + letras) y su cantidad en la misma
+  línea ("x 10", "10 unidades" mandan; fuerza "300 N" / "40 kg"; plata y
+  medidas afuera) en el chat (solo el cliente, último día con código; lo
+  demás de ese día va a notas), el texto pegado, la planilla, lo nuevo del
+  mail y el PDF con texto (`pdf-texto.ts`, librería `unpdf`). Si entiende
+  todo y los códigos existen (`ventas.codigos_conocidos` /
+  `mail_codigos_conocidos`, migración `20261222000011`), guarda con
+  `lectura_modelo = 'lector-simple'` y la IA no se usa. Si duda (foto o PDF
+  escaneado, cantidad sin código o varias, consulta/reclamo, código fuera
+  del catálogo, renglones en dos lugares, pedido en el hilo citado) → IA.
+  Sin IA disponible: si encontró renglones los propone con aviso
+  amarillo; si no, error de lectura. Sin saldo en la cuenta de la IA:
+  `MENSAJE_SIN_CREDITO` ("Se agotó el crédito de la IA: cargá crédito en
+  platform.claude.com…") como error o aviso.
 - **Tipo de archivo** (`detectarTipo` en `material.ts`): primero el
   contenido (PK = zip, %PDF, JPG/PNG/GIF/WEBP, HEIC, .xls viejo), después el
   MIME (`application/zip`, `x-zip-compressed` de Windows, `x-zip`,
@@ -721,4 +736,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261220000011 · Observación del Dragon: máximo 50 caracteres (aplicada 19/12/2026)
 - [x] 20261221000010 · Pedidos recibidos por mail: casilla de pedidos, estado Recibiendo, funciones mail_* (aplicada 19/12/2026)
 - [x] 20261222000010 · Pedidos recibidos: error_detalle, razón social abreviada (aplicada 19/12/2026)
+- [x] 20261222000011 · Lector simple sin IA: `codigos_conocidos` (aplicada 19/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

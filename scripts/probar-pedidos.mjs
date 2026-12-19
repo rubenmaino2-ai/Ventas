@@ -14,6 +14,9 @@ import { utils, write } from "xlsx";
 import { leerChatWhatsapp, pareceChatWhatsapp, chatParaIA } from "../src/lib/pedidos/whatsapp-chat.ts";
 import { armarMaterial, AVISO_DOCUMENTO_OMITIDO, detectarTipo } from "../src/lib/pedidos/material.ts";
 import { ESQUEMA_LECTURA, normalizarLectura } from "../src/lib/pedidos/lectura-ia.ts";
+import { lectorSimple, leerLinea } from "../src/lib/pedidos/lector-simple.ts";
+import { textoDePdf } from "../src/lib/pedidos/pdf-texto.ts";
+import PDFDocument from "pdfkit";
 import { armarArchivosPedido, observacionPedido, cambiosDe } from "../src/lib/pedidos/csv.ts";
 
 const CHAT = [
@@ -209,6 +212,102 @@ test("lectura de la IA: vacíos y números ausentes pasan a null", () => {
   assert.equal(g.precio_unitario, null);
   assert.equal(g.largo_mm, null);
   assert.equal(g.cambio_pedido, null);
+});
+
+// ---- Lector simple (sin IA)
+
+const simpleDe = (archivos, texto = null) => {
+  const m = armarMaterial(archivos, texto);
+  return lectorSimple({ chat: m.chat, textos: m.textos, sinTexto: m.imagenes });
+};
+
+test("lector simple: chat de WhatsApp con código, cantidad y fuerza; el saludo va a notas", () => {
+  const l = simpleDe([{ nombre: "chat.zip", tipo: "application/x-zip-compressed", clase: "chat", datos: ZIP_WEB }]);
+  assert.deepEqual(l.dudas, []);
+  assert.deepEqual(l.codigos, ["22029"]);
+  assert.equal(l.resultado.tipo, "pedido");
+  assert.equal(l.resultado.renglones.length, 1);
+  const r = l.resultado.renglones[0];
+  assert.equal(r.codigo_nv, "22029");
+  assert.equal(r.cantidad, 100);
+  assert.equal(r.fuerza_n, 300);
+  assert.deepEqual(l.resultado.notas, ["Hola Rubén, te habla Juan"]);
+  assert.equal(l.resultado.fecha_pedido, "2026-12-18");
+});
+
+test("lector simple: líneas sueltas", () => {
+  assert.deepEqual(leerLinea("20155G x 10"), { codigos: ["20155G"], cantidades: [10], fuerza: null });
+  assert.deepEqual(leerLinea("10 unidades del 16004 a $15.641,96"), { codigos: ["16004"], cantidades: [10], fuerza: null });
+  assert.deepEqual(leerLinea("22029 RESORTE A GAS 300N 100 15.641,96"), { codigos: ["22029"], cantidades: [100], fuerza: 300 });
+  assert.deepEqual(leerLinea("16005 40 kg 5"), { codigos: ["16005"], cantidades: [5], fuerza: 392 });
+  assert.deepEqual(leerLinea("2 de 20155G y 3 de 16004").codigos, ["20155G", "16004"]);
+  assert.deepEqual(leerLinea("22029 largo 318 mm 4").cantidades, [4]);
+});
+
+test("lector simple: no entiende → dudas (pasa a la IA)", () => {
+  // "2 del que me cotizaste": cantidad sin código, y el documento omitido.
+  const viejo = simpleDe([{ nombre: "chat.txt", tipo: "text/plain", clase: "chat", datos: strToU8(CHAT) }]);
+  assert.ok(viejo.dudas.length > 0);
+  // Consulta
+  const consulta = simpleDe([], "[12/18/26, 2:07:56 PM] Juan: Hola, ¿cuánto sale el 22029? necesito 4");
+  assert.ok(consulta.dudas.some((d) => /consulta/.test(d)));
+  // Dos cantidades posibles
+  const dos = simpleDe([], "22029 4 6");
+  assert.ok(dos.dudas.some((d) => /varias cantidades/.test(d)));
+  // Foto
+  const foto = simpleDe([{ nombre: "oc.jpg", tipo: "image/jpeg", clase: "imagen", datos: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]) }]);
+  assert.ok(foto.dudas.some((d) => /foto o un PDF escaneado/.test(d)));
+  // Código del cliente (no es NV)
+  const cliente = simpleDe([], "TA16004 x 10");
+  assert.ok(cliente.dudas.some((d) => /No encontró/.test(d)));
+});
+
+test("lector simple: el mismo pedido en el mail y en la OC → duda", () => {
+  const l = lectorSimple({
+    chat: null,
+    textos: [
+      { titulo: "Mail", texto: "Te paso el pedido: 22029 x 100", tipo: "mail" },
+      { titulo: "OC.pdf", texto: "22029 RESORTE 100", tipo: "pdf" },
+    ],
+    sinTexto: [],
+  });
+  assert.ok(l.dudas.some((d) => /varios lugares/.test(d)));
+});
+
+test("lector simple: OC en PDF con texto (encabezado afuera, OC y urgente)", async () => {
+  const doc = new PDFDocument();
+  const partes = [];
+  doc.on("data", (c) => partes.push(c));
+  const fin = new Promise((r) => doc.on("end", r));
+  doc.text("ORDEN DE COMPRA N° 005776", 50, 50);
+  doc.text("CUIT 30-12345678-9  Tel 0341 4567890", 50, 70);
+  doc.text("Código", 50, 100); doc.text("Descripción", 120, 100); doc.text("Cant.", 350, 100); doc.text("Precio", 420, 100);
+  doc.text("22029", 50, 120); doc.text("RESORTE A GAS 300N", 120, 120); doc.text("100", 350, 120); doc.text("15.641,96", 420, 120);
+  doc.text("20155G", 50, 140); doc.text("RESORTE 1000N", 120, 140); doc.text("10,00", 350, 140); doc.text("18.900,00", 420, 140);
+  doc.text("URGENTE", 50, 170);
+  doc.end();
+  await fin;
+  const texto = await textoDePdf(new Uint8Array(Buffer.concat(partes)));
+  assert.ok(texto);
+  const l = lectorSimple({ chat: null, textos: [{ titulo: "OC.pdf", texto, tipo: "pdf" }], sinTexto: [] });
+  assert.deepEqual(l.dudas, []);
+  assert.equal(l.resultado.oc_numero, "005776");
+  assert.equal(l.resultado.urgente, true);
+  assert.deepEqual(
+    l.resultado.renglones.map((r) => [r.codigo_nv, r.cantidad, r.fuerza_n]),
+    [["22029", 100, 300], ["20155G", 10, 1000]]
+  );
+});
+
+test("PDF escaneado (sin texto) → null", async () => {
+  const doc = new PDFDocument();
+  const partes = [];
+  doc.on("data", (c) => partes.push(c));
+  const fin = new Promise((r) => doc.on("end", r));
+  doc.rect(50, 50, 200, 100).fill("#888");
+  doc.end();
+  await fin;
+  assert.equal(await textoDePdf(new Uint8Array(Buffer.concat(partes))), null);
 });
 
 const PED = {

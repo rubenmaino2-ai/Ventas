@@ -30,6 +30,10 @@ export type Aviso = { nivel: "amarillo" | "rojo" | "info"; texto: string };
 
 export type Material = {
   bloques: BloqueEntrada[];
+  /** Para el lector simple (sin IA): textos que no son chat, PDF a pasar a texto y fotos. */
+  textos: { titulo: string; texto: string; tipo: "texto" | "planilla" }[];
+  pdfs: { nombre: string; datos: Uint8Array }[];
+  imagenes: string[];
   avisos: Aviso[];
   chat: ChatLeido | null;
   pistas: { telefonos: string[]; contacto_whatsapp: string | null };
@@ -155,6 +159,9 @@ export function armarMaterial(
   const avisos: Aviso[] = [];
   let chat: ChatLeido | null = null;
   let documentos = 0; // PDF o imágenes que llegaron a la IA
+  const textos: Material["textos"] = [];
+  const pdfs: Material["pdfs"] = [];
+  const imagenes: string[] = [];
 
   const agregarTexto = (titulo: string, contenido: string) => {
     if (pareceChatWhatsapp(contenido)) {
@@ -163,6 +170,7 @@ export function armarMaterial(
       bloques.push({ type: "text", text: `--- ${titulo} (chat de WhatsApp) ---\n${chatParaIA(leido)}` });
     } else {
       bloques.push({ type: "text", text: `--- ${titulo} ---\n${contenido}` });
+      textos.push({ titulo, texto: contenido, tipo: "texto" });
     }
   };
 
@@ -171,6 +179,7 @@ export function armarMaterial(
       avisos.push({ nivel: "amarillo", texto: `${titulo}: el PDF es demasiado grande para leerlo (más de 25 MB).` });
       return;
     }
+    pdfs.push({ nombre: titulo, datos });
     bloques.push({ type: "text", text: `--- ${titulo} (PDF) ---` });
     bloques.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: base64(datos) } });
     documentos++;
@@ -181,6 +190,7 @@ export function armarMaterial(
       avisos.push({ nivel: "amarillo", texto: `${titulo}: la imagen pesa más de 5 MB y no se pudo leer. Subila más chica.` });
       return;
     }
+    imagenes.push(titulo);
     bloques.push({ type: "text", text: `--- ${titulo} (imagen) ---` });
     bloques.push({ type: "image", source: { type: "base64", media_type: tipo, data: base64(datos) } });
     documentos++;
@@ -228,14 +238,20 @@ export function armarMaterial(
     } else if (d.clase === "planilla") {
       try {
         const tabla = planillaATexto(datos, nombre);
-        if (tabla.trim()) bloques.push({ type: "text", text: `--- ${nombre} (planilla) ---\n${tabla}` });
+        if (tabla.trim()) {
+          bloques.push({ type: "text", text: `--- ${nombre} (planilla) ---\n${tabla}` });
+          textos.push({ titulo: nombre, texto: tabla, tipo: "planilla" });
+        }
         else avisos.push({ nivel: "amarillo", texto: `${nombre}: la planilla está vacía.` });
       } catch {
         avisos.push({ nivel: "amarillo", texto: `${nombre}: no se pudo leer la planilla.` });
       }
     } else if (d.clase === "heic") {
       if (lectura) agregarImagen(nombre, lectura, "image/jpeg");
-      else avisos.push({ nivel: "amarillo", texto: `${nombre}: la foto HEIC no se pudo convertir para leerla. Sacala de nuevo en JPG o mandala como captura.` });
+      else {
+        imagenes.push(nombre);
+        avisos.push({ nivel: "amarillo", texto: `${nombre}: la foto HEIC no se pudo convertir para leerla. Sacala de nuevo en JPG o mandala como captura.` });
+      }
     } else if (d.clase === "imagen") {
       agregarImagen(nombre, datos, d.media);
     } else if (!dentroDeZip || !/\.(opus|mp3|m4a|mp4|vcf|webm)$/i.test(nombre)) {
@@ -258,6 +274,9 @@ export function armarMaterial(
   const contacto = c?.remitentesCliente.find((r) => !/^\+?[\d\s().-]+$/.test(r)) ?? null;
   return {
     bloques,
+    textos,
+    pdfs,
+    imagenes,
     avisos,
     chat: c,
     pistas: { telefonos: c?.telefonos ?? [], contacto_whatsapp: contacto },

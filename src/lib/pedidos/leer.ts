@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { armarMaterial, type ArchivoBajado, type Aviso } from "./material.ts";
-import { ErrorLectura, leerConIA, type ResultadoLectura } from "./lectura-ia.ts";
-import { limpiarEmails, mailParaIA, pistasMail } from "./mail.ts";
+import { ErrorLectura, leerConIA, MENSAJE_SIN_CREDITO, type ResultadoLectura } from "./lectura-ia.ts";
+import { limpiarEmails, mailParaIA, partirCitado, pistasMail } from "./mail.ts";
+import { lectorSimple, MODELO_LECTOR_SIMPLE, type FuenteTexto } from "./lector-simple.ts";
+import { textoDePdf } from "./pdf-texto.ts";
 
 /**
  * La lectura de un pedido recibido, igual venga de la página o del mail:
@@ -46,6 +48,8 @@ export async function leerPedido(opciones: {
   archivos: ArchivoGuardado[];
   admin: SupabaseClient | null;
   casilla: string | null;
+  /** Cuáles de estos códigos existen (catálogo o artículo del Dragon). null = no se pudo revisar. */
+  codigosConocidos: (codigos: string[]) => Promise<Set<string> | null>;
 }): Promise<Lectura> {
   const { fila, archivos, admin, casilla } = opciones;
   if (archivos.length > 0 && !admin) {
@@ -95,32 +99,79 @@ export async function leerPedido(opciones: {
     };
   }
 
-  let lectura;
-  try {
-    lectura = await leerConIA(material.bloques);
-  } catch (e) {
-    if (e instanceof ErrorLectura) return { ok: false, error: e.message, detalle: e.detalle };
-    console.error("[pedidos] lectura:", e);
-    return { ok: false, error: "No se pudo leer el pedido. Probá de nuevo.", detalle: e instanceof Error ? e.message : String(e) };
+  // Pistas que salen solas: remitente y teléfono del chat; mail y dominio del cliente.
+  const completar = (r: ResultadoLectura): ResultadoLectura => {
+    const pistas = r.cliente_pistas as ResultadoLectura["cliente_pistas"] & { dominios?: string[] };
+    pistas.telefonos = [...new Set([...(pistas.telefonos ?? []), ...material.pistas.telefonos])];
+    if (!pistas.contacto_whatsapp && material.pistas.contacto_whatsapp) {
+      pistas.contacto_whatsapp = material.pistas.contacto_whatsapp;
+    }
+    if (esMail) {
+      const delMail = pistasMail(datosMail, casilla);
+      // Quien reenvió (alguien de NV) nunca es el cliente.
+      const deNV = datosMail.reenviado && datosMail.de ? [datosMail.de] : [];
+      pistas.emails = limpiarEmails([...delMail.emails, ...(pistas.emails ?? [])], casilla, deNV);
+      pistas.dominios = delMail.dominios;
+    } else {
+      pistas.emails = limpiarEmails(pistas.emails ?? [], casilla);
+    }
+    return r;
+  };
+
+  // 1) Lector simple, sin IA (gratis). Si entiende todo, la IA no se usa.
+  const textos: FuenteTexto[] = material.textos
+    .filter((t) => !(esMail && t.titulo === "Mail"))
+    .map((t) => ({ titulo: t.titulo, texto: t.texto, tipo: t.tipo }));
+  if (esMail && fila.mail_cuerpo) {
+    const { nuevo, citado } = partirCitado(fila.mail_cuerpo);
+    textos.unshift({ titulo: "Mail", texto: [fila.mail_asunto, nuevo].filter(Boolean).join("\n"), tipo: "mail", citado });
+  }
+  const sinTexto = [...material.imagenes];
+  for (const pdf of material.pdfs) {
+    const t = await textoDePdf(pdf.datos);
+    if (t) textos.push({ titulo: pdf.nombre, texto: t, tipo: "pdf" });
+    else sinTexto.push(pdf.nombre);
+  }
+  const simple = lectorSimple({ chat: material.chat, textos, sinTexto });
+  if (simple.codigos.length > 0) {
+    const conocidos = await opciones.codigosConocidos(simple.codigos).catch(() => null);
+    if (!conocidos) simple.dudas.push("No se pudo revisar el catálogo.");
+    else for (const c of simple.codigos) if (!conocidos.has(c)) simple.dudas.push(`El ${c} no está en el catálogo.`);
+  }
+  if (simple.dudas.length === 0) {
+    return { ok: true, resultado: completar(simple.resultado), avisos, modelo: MODELO_LECTOR_SIMPLE };
   }
 
-  // Pistas que salen solas: remitente y teléfono del chat; mail y dominio del cliente.
-  const r = lectura.resultado;
-  const pistas = r.cliente_pistas as ResultadoLectura["cliente_pistas"] & { dominios?: string[] };
-  pistas.telefonos = [...new Set([...(pistas.telefonos ?? []), ...material.pistas.telefonos])];
-  if (!pistas.contacto_whatsapp && material.pistas.contacto_whatsapp) {
-    pistas.contacto_whatsapp = material.pistas.contacto_whatsapp;
+  // 2) No entendió todo: la IA.
+  try {
+    const lectura = await leerConIA(material.bloques);
+    return { ok: true, resultado: completar(lectura.resultado), avisos, modelo: lectura.modelo };
+  } catch (e) {
+    const error = e instanceof ErrorLectura ? e : new ErrorLectura("La IA no respondió, probá de nuevo.", e instanceof Error ? e.message : String(e));
+    if (!(e instanceof ErrorLectura)) console.error("[pedidos] lectura:", e);
+    const dudas = simple.dudas.join(" ");
+    // 3) Sin IA: si el lector simple encontró algo, se propone igual, con aviso. Si no, a mano.
+    if (simple.resultado.renglones.length > 0) {
+      return {
+        ok: true,
+        resultado: completar(simple.resultado),
+        avisos: [
+          ...(error.sinCredito ? [{ nivel: "amarillo" as const, texto: MENSAJE_SIN_CREDITO }] : []),
+          ...avisos,
+          {
+            nivel: "amarillo",
+            texto: `Leído sin IA y con dudas${error.sinCredito ? "" : ` (${error.message})`}. Revisá todo con cuidado: ${dudas}`.slice(0, 600),
+          },
+        ],
+        modelo: MODELO_LECTOR_SIMPLE,
+      };
+    }
+    return {
+      ok: false,
+      error: `${error.message} El lector sin IA tampoco pudo: ${dudas}`.slice(0, 480),
+      detalle: `${error.detalle ?? ""} | lector simple: ${dudas}`.slice(0, 2000),
+    };
   }
-  if (esMail) {
-    const delMail = pistasMail(datosMail, casilla);
-    // Quien reenvió (alguien de NV) nunca es el cliente.
-    const deNV = datosMail.reenviado && datosMail.de ? [datosMail.de] : [];
-    pistas.emails = limpiarEmails([...delMail.emails, ...(pistas.emails ?? [])], casilla, deNV);
-    pistas.dominios = delMail.dominios;
-  } else {
-    pistas.emails = limpiarEmails(pistas.emails ?? [], casilla);
-  }
-  return { ok: true, resultado: r, avisos, modelo: lectura.modelo };
 }
 
 /** Casilla de pedidos de Configuración (para no tomarla como mail del cliente). */

@@ -53,6 +53,10 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     archivos: (archivos ?? []) as ArchivoGuardado[],
     admin,
     casilla: await casillaPedidos(supabase, pedido.id_empresa as string),
+    codigosConocidos: async (codigos) => {
+      const { data, error } = await ventas.rpc("codigos_conocidos", { p_codigos: codigos });
+      return error ? null : new Set((data ?? []) as string[]);
+    },
   });
   if (!lectura.ok) return fallar(lectura.error, lectura.detalle);
 

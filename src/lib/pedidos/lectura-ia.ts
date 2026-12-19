@@ -151,11 +151,17 @@ export type BloqueEntrada = Anthropic.Beta.Messages.BetaContentBlockParam;
  */
 export class ErrorLectura extends Error {
   detalle: string | null;
-  constructor(mensaje: string, detalle?: string | null) {
+  /** La cuenta de la IA no tiene saldo: hay que cargar crédito. */
+  sinCredito: boolean;
+  constructor(mensaje: string, detalle?: string | null, sinCredito = false) {
     super(mensaje);
     this.detalle = detalle ?? null;
+    this.sinCredito = sinCredito;
   }
 }
+
+export const MENSAJE_SIN_CREDITO =
+  "Se agotó el crédito de la IA: cargá crédito en platform.claude.com (Plans & Billing). Mientras, los pedidos fáciles se leen sin IA y el resto se carga a mano.";
 
 const vacioANull = (v: unknown): string | null => {
   if (typeof v !== "string") return null;
@@ -224,7 +230,7 @@ export function errorDeApi(e: unknown): ErrorLectura {
     if (estado === 413) return new ErrorLectura("Los archivos son demasiado grandes para leerlos juntos. Probá con menos o más livianos.", detalle);
     if (estado === 429 || estado === 529 || estado >= 500) return new ErrorLectura("La IA no respondió (está saturada), probá de nuevo en un rato.", detalle);
     if (/credit balance|billing/i.test(e.message)) {
-      return new ErrorLectura("La cuenta de la IA se quedó sin saldo: hay que cargar crédito en platform.claude.com (Plans & Billing). Mientras, cargá los renglones a mano.", detalle);
+      return new ErrorLectura(MENSAJE_SIN_CREDITO, detalle, true);
     }
     if (estado === 400) {
       if (/pdf|document/i.test(e.message)) return new ErrorLectura("La IA no pudo abrir un PDF (¿protegido con clave o dañado?). Mandalo como foto o cargá los renglones a mano.", detalle);

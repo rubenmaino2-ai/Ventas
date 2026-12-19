@@ -515,7 +515,8 @@ export function ControlPedido({
         <div className="space-y-0.5 text-xs text-muted-foreground">
           <p>
             Cargó {pedido.cargado_por_nombre} el {formatFechaHora(pedido.cargado_en)}
-            {pedido.lectura_modelo && ` · leído con ${pedido.lectura_modelo}`}
+            {pedido.lectura_modelo &&
+              (pedido.lectura_modelo === "lector-simple" ? " · leído sin IA (lector simple)" : ` · leído con IA (${pedido.lectura_modelo})`)}
             {pedido.fecha_pedido && ` · fecha del pedido ${formatFechaISO(pedido.fecha_pedido)}`}
           </p>
           {pedido.controlado_en && (
