@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { armarMaterial, prepararWordViejo, type ArchivoBajado, type Aviso } from "./material.ts";
-import { ErrorLectura, leerConIA, type ResultadoLectura } from "./lectura-ia.ts";
+import { ErrorLectura, type ResultadoLectura } from "./lectura-ia.ts";
+import { leerPedidoConIA } from "./ia.ts";
 import { limpiarEmails, mailParaIA, pistasMail } from "./mail.ts";
 
 /**
@@ -98,7 +99,7 @@ export async function leerPedido(opciones: {
 
   let lectura;
   try {
-    lectura = await leerConIA(material.bloques);
+    lectura = await leerPedidoConIA(material.bloques);
   } catch (e) {
     if (e instanceof ErrorLectura) return { ok: false, error: e.message, detalle: e.detalle };
     console.error("[pedidos] lectura:", e);

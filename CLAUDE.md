@@ -522,6 +522,14 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   `claude-sonnet-5-5`); fallback del lado del servidor activado. Si falla:
   "Error de lectura" con Reintentar o "Cargar los renglones a mano".
   Remitente y teléfono del chat se suman solos a las pistas del cliente.
+  **Gemini** (`lectura-gemini.ts`, API REST, mismas instrucciones y esquema;
+  si Google no acepta el esquema va como JSON libre): con `GEMINI_API_KEY`
+  en Vercel lee primero Gemini (`GEMINI_MODEL`, por defecto
+  `gemini-flash-latest`) y, si falla y hay `ANTHROPIC_API_KEY`, Claude de
+  respaldo (`ia.ts` → `leerPedidoConIA`). Sin `GEMINI_API_KEY`, solo Claude.
+  Plan gratis de Google: lo enviado puede usarse para mejorar sus productos
+  (Ruben decidió probarlo igual) y tiene límite por minuto/día (429 →
+  "Se pasó el límite gratis de Gemini").
   **Esquema de la IA: sin tipos unión** (`["string","null"]`): la API acepta
   hasta 16 en todo el esquema y con 22 rechazaba TODA lectura con un 400
   (PED-0001/0002, 19/12/2026). Textos = string ("" = no figura), números
