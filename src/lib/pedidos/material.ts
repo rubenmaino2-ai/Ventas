@@ -2,7 +2,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { read as leerLibroExcel, utils as excelUtils } from "xlsx";
 import { chatParaIA, leerChatWhatsapp, pareceChatWhatsapp, type ChatLeido } from "./whatsapp-chat.ts";
 import type { BloqueEntrada } from "./lectura-ia.ts";
-import { wordATexto } from "./word.ts";
+import { wordATexto, wordViejoATexto } from "./word.ts";
 
 /**
  * Arma lo que se manda a la IA a partir de los archivos subidos (ya bajados
@@ -14,8 +14,8 @@ import { wordATexto } from "./word.ts";
  * - Imágenes jpg/png/gif/webp: como imagen. HEIC: la copia JPG que hace el
  *   navegador al subir (si no hay, aviso).
  * - Excel/CSV: tabla de texto con SheetJS (todas las hojas).
- * - Word (.docx) y .odt: texto con las tablas fila por fila (word.ts). El
- *   .doc viejo no se lee: aviso para guardarlo como .docx o PDF.
+ * - Word (.docx, .odt y el .doc viejo): texto con las tablas fila por fila
+ *   (word.ts). El .doc se convierte antes con prepararWordViejo.
  *
  * También devuelve los avisos de la carga (ej. documento omitido) y las
  * pistas del cliente que salen solas del chat (remitente, teléfono).
@@ -27,7 +27,20 @@ export type ArchivoBajado = {
   clase: string;
   datos: Uint8Array;
   lectura?: Uint8Array | null; // copia JPG de un HEIC
+  textoWord?: string | null; // texto de un Word viejo (.doc), ver prepararWordViejo
 };
+
+/**
+ * El .doc viejo se lee con una función asíncrona: se convierte antes de
+ * armarMaterial y el texto queda en textoWord.
+ */
+export async function prepararWordViejo(archivos: ArchivoBajado[]): Promise<ArchivoBajado[]> {
+  return Promise.all(
+    archivos.map(async (a) =>
+      detectarTipo(a.nombre, a.tipo, a.datos).clase === "doc" ? { ...a, textoWord: await wordViejoATexto(a.datos) } : a
+    )
+  );
+}
 
 export type Aviso = { nivel: "amarillo" | "rojo" | "info"; texto: string };
 
@@ -202,7 +215,14 @@ export function armarMaterial(
     documentos++;
   };
 
-  const procesar = (nombre: string, tipo: string | null, datos: Uint8Array, lectura?: Uint8Array | null, dentroDeZip = false) => {
+  const procesar = (
+    nombre: string,
+    tipo: string | null,
+    datos: Uint8Array,
+    lectura?: Uint8Array | null,
+    dentroDeZip = false,
+    textoWord?: string | null
+  ) => {
     const d = detectarTipo(nombre, tipo, datos);
     if (d.clase === "zip") {
       if (dentroDeZip) return; // un zip dentro de otro no se abre
@@ -260,7 +280,10 @@ export function armarMaterial(
       else if (!word.texto.trim()) avisos.push({ nivel: "amarillo", texto: `${nombre}: el Word no tiene texto (puede ser una imagen pegada). Guardalo como PDF y subilo.` });
       else bloques.push({ type: "text", text: `--- ${nombre} (documento de Word; las tablas van fila por fila, celdas separadas con " | ") ---\n${word.texto}` });
     } else if (d.clase === "doc") {
-      avisos.push({ nivel: "amarillo", texto: `${nombre}: es un Word viejo (.doc) que no se puede leer. Abrilo y guardalo como .docx o PDF, y subilo de nuevo.` });
+      if (textoWord?.trim())
+        bloques.push({ type: "text", text: `--- ${nombre} (documento de Word; las tablas van fila por fila, celdas separadas con " | ") ---\n${textoWord}` });
+      else
+        avisos.push({ nivel: "amarillo", texto: `${nombre}: es un Word viejo (.doc) que no se pudo leer. Abrilo y guardalo como .docx o PDF, y subilo de nuevo.` });
     } else if (d.clase === "heic") {
       if (lectura) agregarImagen(nombre, lectura, "image/jpeg");
       else avisos.push({ nivel: "amarillo", texto: `${nombre}: la foto HEIC no se pudo convertir para leerla. Sacala de nuevo en JPG o mandala como captura.` });
@@ -274,7 +297,7 @@ export function armarMaterial(
   // El cuerpo de un mail va primero (los adjuntos se entienden con él); el texto pegado, al final.
   const titulo = opciones.titulo ?? "Texto pegado";
   if (opciones.primero && textoPegado?.trim()) agregarTexto(titulo, textoPegado.trim().slice(0, MAX_TEXTO));
-  for (const a of archivos) procesar(a.nombre, a.tipo, a.datos, a.lectura);
+  for (const a of archivos) procesar(a.nombre, a.tipo, a.datos, a.lectura, false, a.textoWord);
   if (!opciones.primero && textoPegado?.trim()) agregarTexto(titulo, textoPegado.trim().slice(-MAX_TEXTO));
 
   const c = chat as ChatLeido | null;

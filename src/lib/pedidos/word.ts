@@ -156,3 +156,43 @@ export function wordATexto(datos: Uint8Array): WordLeido | null {
 function recortar(t: string): string {
   return t.length > MAX_WORD ? t.slice(0, MAX_WORD) + "\n[… documento cortado por largo]" : t;
 }
+
+/**
+ * Word viejo (.doc, formato binario de antes de 2007). Lo lee
+ * word-extractor (JS puro, sin programas externos). Las tablas vienen con
+ * las celdas separadas por tabulador: se pasan a "celda | celda" y se sacan
+ * las filas vacías. Van también el encabezado y los cuadros de texto (ahí
+ * suele estar el nombre de la empresa). Devuelve null si no se pudo abrir.
+ */
+export async function wordViejoATexto(datos: Uint8Array): Promise<string | null> {
+  try {
+    const { default: WordExtractor } = await import("word-extractor");
+    const doc = await new WordExtractor().extract(Buffer.from(datos));
+    const partes: string[] = [];
+    const sumar = (titulo: string | null, t: string) => {
+      const limpio = limpiarDoc(t);
+      if (limpio) partes.push(titulo ? `[${titulo}]\n${limpio}` : limpio);
+    };
+    sumar("Encabezado", doc.getHeaders({ includeFooters: false }));
+    sumar("Cuadros de texto", doc.getTextboxes({ includeHeadersAndFooters: true, includeBody: true }));
+    sumar(null, doc.getBody());
+    sumar("Pie de página", doc.getFooters());
+    return recortar(partes.join("\n\n"));
+  } catch {
+    return null;
+  }
+}
+
+function limpiarDoc(t: string): string {
+  return t
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => {
+      const celdas = l.split("\t").map((c) => c.replace(/ {2,}/g, " ").trim());
+      while (celdas.length > 1 && !celdas[celdas.length - 1]) celdas.pop();
+      while (celdas.length > 1 && !celdas[0]) celdas.shift();
+      return celdas.join(" | ").trim();
+    })
+    .filter((l) => l && !/^[\s|.]*$/.test(l))
+    .join("\n");
+}

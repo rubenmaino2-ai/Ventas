@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { armarMaterial, type ArchivoBajado, type Aviso } from "./material.ts";
+import { armarMaterial, prepararWordViejo, type ArchivoBajado, type Aviso } from "./material.ts";
 import { ErrorLectura, leerConIA, type ResultadoLectura } from "./lectura-ia.ts";
 import { limpiarEmails, mailParaIA, pistasMail } from "./mail.ts";
 
@@ -70,6 +70,7 @@ export async function leerPedido(opciones: {
     bajados.push({ nombre: a.nombre, tipo: a.tipo, clase: a.clase, datos: new Uint8Array(await data.arrayBuffer()), lectura });
   }
 
+  const listos = await prepararWordViejo(bajados);
   const esMail = fila.origen === "mail";
   const datosMail = {
     de: fila.mail_de,
@@ -82,8 +83,8 @@ export async function leerPedido(opciones: {
     remitente_original: fila.mail_remitente_original,
   };
   const material = esMail
-    ? armarMaterial(bajados, mailParaIA(datosMail), { titulo: "Mail", primero: true })
-    : armarMaterial(bajados, fila.texto_pegado);
+    ? armarMaterial(listos, mailParaIA(datosMail), { titulo: "Mail", primero: true })
+    : armarMaterial(listos, fila.texto_pegado);
   const avisos = [...avisosCarga, ...material.avisos];
   if (material.bloques.length === 0) {
     // El aviso más útil primero (el .zip que no abre, el chat vacío…), no el "info" de un archivo de respaldo.

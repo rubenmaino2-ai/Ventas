@@ -3,7 +3,7 @@ import { read as leerLibroExcel, utils as excelUtils } from "xlsx";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leerChatWhatsapp, pareceChatWhatsapp, type MensajeChat } from "./whatsapp-chat.ts";
 import { partirCitado } from "./mail.ts";
-import { wordATexto } from "./word.ts";
+import { wordATexto, wordViejoATexto } from "./word.ts";
 
 /**
  * Lo que se muestra a la izquierda de la pantalla de control: el ORIGINAL
@@ -131,6 +131,10 @@ export async function armarOriginal(
         const datos = await baja();
         const word = datos ? wordATexto(datos) : null;
         vistas.push(word?.texto ? { tipo: "texto", titulo: a.nombre, texto: word.texto, url } : { tipo: "otro", titulo: a.nombre, url });
+      } else if (e === "doc") {
+        const datos = await baja();
+        const texto = datos ? await wordViejoATexto(datos) : null;
+        vistas.push(texto ? { tipo: "texto", titulo: a.nombre, texto, url } : { tipo: "otro", titulo: a.nombre, url });
       } else if (a.clase === "imagen") {
         // HEIC no se ve en la mayoría de los navegadores: se muestra la copia JPG si hay.
         let ver = url;
