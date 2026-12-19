@@ -2,6 +2,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { read as leerLibroExcel, utils as excelUtils } from "xlsx";
 import { chatParaIA, leerChatWhatsapp, pareceChatWhatsapp, type ChatLeido } from "./whatsapp-chat.ts";
 import type { BloqueEntrada } from "./lectura-ia.ts";
+import { wordATexto, wordViejoATexto } from "./word.ts";
 
 /**
  * Arma lo que se manda a la IA a partir de los archivos subidos (ya bajados
@@ -13,6 +14,8 @@ import type { BloqueEntrada } from "./lectura-ia.ts";
  * - Imágenes jpg/png/gif/webp: como imagen. HEIC: la copia JPG que hace el
  *   navegador al subir (si no hay, aviso).
  * - Excel/CSV: tabla de texto con SheetJS (todas las hojas).
+ * - Word (.docx, .odt y el .doc viejo): texto con las tablas fila por fila
+ *   (word.ts). El .doc se convierte antes con prepararWordViejo.
  *
  * También devuelve los avisos de la carga (ej. documento omitido) y las
  * pistas del cliente que salen solas del chat (remitente, teléfono).
@@ -24,7 +27,20 @@ export type ArchivoBajado = {
   clase: string;
   datos: Uint8Array;
   lectura?: Uint8Array | null; // copia JPG de un HEIC
+  textoWord?: string | null; // texto de un Word viejo (.doc), ver prepararWordViejo
 };
+
+/**
+ * El .doc viejo se lee con una función asíncrona: se convierte antes de
+ * armarMaterial y el texto queda en textoWord.
+ */
+export async function prepararWordViejo(archivos: ArchivoBajado[]): Promise<ArchivoBajado[]> {
+  return Promise.all(
+    archivos.map(async (a) =>
+      detectarTipo(a.nombre, a.tipo, a.datos).clase === "doc" ? { ...a, textoWord: await wordViejoATexto(a.datos) } : a
+    )
+  );
+}
 
 export type Aviso = { nivel: "amarillo" | "rojo" | "info"; texto: string };
 
@@ -55,6 +71,8 @@ export type TipoDetectado =
   | { clase: "texto" }
   | { clase: "pdf" }
   | { clase: "planilla" }
+  | { clase: "word" }
+  | { clase: "doc" }
   | { clase: "heic" }
   | { clase: "imagen"; media: TipoImagen }
   | { clase: "otro" };
@@ -69,6 +87,12 @@ const MIME_PLANILLA = [
 ];
 const EXT_PLANILLA = ["xlsx", "xlsm", "xls", "csv", "ods"];
 const EXT_OFFICE_ZIP = ["xlsx", "xlsm", "ods", "docx", "pptx", "odt"]; // son zip por dentro, pero no son "un .zip"
+const EXT_WORD = ["docx", "docm", "dotx", "odt"];
+const MIME_WORD = [
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-word.document.macroenabled.12",
+  "application/vnd.oasis.opendocument.text",
+];
 
 const empieza = (d: Uint8Array, bytes: number[], desde = 0) =>
   d.byteLength >= desde + bytes.length && bytes.every((b, i) => d[desde + i] === b);
@@ -88,6 +112,7 @@ export function detectarTipo(nombre: string, tipo: string | null, datos: Uint8Ar
   // 1. Contenido
   if (empieza(datos, [0x50, 0x4b, 0x03, 0x04]) || empieza(datos, [0x50, 0x4b, 0x05, 0x06])) {
     if (["xlsx", "xlsm", "ods"].includes(e) || MIME_PLANILLA.includes(t)) return { clase: "planilla" };
+    if (EXT_WORD.includes(e) || MIME_WORD.includes(t)) return { clase: "word" };
     if (EXT_OFFICE_ZIP.includes(e)) return { clase: "otro" };
     return { clase: "zip" };
   }
@@ -99,13 +124,17 @@ export function detectarTipo(nombre: string, tipo: string | null, datos: Uint8Ar
   if (ascii(datos, 4, 4) === "ftyp" && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(ascii(datos, 8, 4))) return { clase: "heic" };
   if (empieza(datos, [0xd0, 0xcf, 0x11, 0xe0])) {
     // Formato viejo de Office (.xls; también .doc): solo la planilla se lee.
-    return e === "xls" || t === "application/vnd.ms-excel" ? { clase: "planilla" } : { clase: "otro" };
+    if (e === "xls" || t === "application/vnd.ms-excel") return { clase: "planilla" };
+    if (e === "doc" || t === "application/msword") return { clase: "doc" };
+    return { clase: "otro" };
   }
 
   // 2. Tipo del navegador y extensión
   if (MIME_ZIP.includes(t) || e === "zip") return { clase: "zip" };
   if (t === "application/pdf" || e === "pdf") return { clase: "pdf" };
   if (EXT_PLANILLA.includes(e) || MIME_PLANILLA.includes(t)) return { clase: "planilla" };
+  if (EXT_WORD.includes(e) || MIME_WORD.includes(t)) return { clase: "word" };
+  if (e === "doc" || t === "application/msword") return { clase: "doc" };
   if (e === "heic" || e === "heif" || /heic|heif/.test(t)) return { clase: "heic" };
   if (t === "image/jpeg" || e === "jpg" || e === "jpeg") return { clase: "imagen", media: "image/jpeg" };
   if (t === "image/png" || e === "png") return { clase: "imagen", media: "image/png" };
@@ -186,7 +215,14 @@ export function armarMaterial(
     documentos++;
   };
 
-  const procesar = (nombre: string, tipo: string | null, datos: Uint8Array, lectura?: Uint8Array | null, dentroDeZip = false) => {
+  const procesar = (
+    nombre: string,
+    tipo: string | null,
+    datos: Uint8Array,
+    lectura?: Uint8Array | null,
+    dentroDeZip = false,
+    textoWord?: string | null
+  ) => {
     const d = detectarTipo(nombre, tipo, datos);
     if (d.clase === "zip") {
       if (dentroDeZip) return; // un zip dentro de otro no se abre
@@ -195,6 +231,11 @@ export function armarMaterial(
         entradas = unzipSync(datos);
       } catch {
         avisos.push({ nivel: "amarillo", texto: `No se pudo descomprimir el .zip "${nombre}" (¿está dañado o incompleto?). Exportá el chat de nuevo.` });
+        return;
+      }
+      // Un Word que vino sin extensión ni tipo (por dentro es un zip).
+      if (entradas["word/document.xml"] || (entradas["content.xml"] && entradas["mimetype"])) {
+        procesar(`${nombre}.docx`, null, datos, null, dentroDeZip);
         return;
       }
       const nombres = Object.keys(entradas).filter(
@@ -233,6 +274,16 @@ export function armarMaterial(
       } catch {
         avisos.push({ nivel: "amarillo", texto: `${nombre}: no se pudo leer la planilla.` });
       }
+    } else if (d.clase === "word") {
+      const word = wordATexto(datos);
+      if (word === null) avisos.push({ nivel: "amarillo", texto: `${nombre}: no se pudo abrir el Word (¿está dañado?). Pedile al cliente que lo mande en PDF.` });
+      else if (!word.texto.trim()) avisos.push({ nivel: "amarillo", texto: `${nombre}: el Word no tiene texto (puede ser una imagen pegada). Guardalo como PDF y subilo.` });
+      else bloques.push({ type: "text", text: `--- ${nombre} (documento de Word; las tablas van fila por fila, celdas separadas con " | ") ---\n${word.texto}` });
+    } else if (d.clase === "doc") {
+      if (textoWord?.trim())
+        bloques.push({ type: "text", text: `--- ${nombre} (documento de Word; las tablas van fila por fila, celdas separadas con " | ") ---\n${textoWord}` });
+      else
+        avisos.push({ nivel: "amarillo", texto: `${nombre}: es un Word viejo (.doc) que no se pudo leer. Abrilo y guardalo como .docx o PDF, y subilo de nuevo.` });
     } else if (d.clase === "heic") {
       if (lectura) agregarImagen(nombre, lectura, "image/jpeg");
       else avisos.push({ nivel: "amarillo", texto: `${nombre}: la foto HEIC no se pudo convertir para leerla. Sacala de nuevo en JPG o mandala como captura.` });
@@ -246,7 +297,7 @@ export function armarMaterial(
   // El cuerpo de un mail va primero (los adjuntos se entienden con él); el texto pegado, al final.
   const titulo = opciones.titulo ?? "Texto pegado";
   if (opciones.primero && textoPegado?.trim()) agregarTexto(titulo, textoPegado.trim().slice(0, MAX_TEXTO));
-  for (const a of archivos) procesar(a.nombre, a.tipo, a.datos, a.lectura);
+  for (const a of archivos) procesar(a.nombre, a.tipo, a.datos, a.lectura, false, a.textoWord);
   if (!opciones.primero && textoPegado?.trim()) agregarTexto(titulo, textoPegado.trim().slice(-MAX_TEXTO));
 
   const c = chat as ChatLeido | null;

@@ -509,7 +509,9 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   mientras el pedido está "Leyendo…"): `src/lib/pedidos/material.ts` arma lo
   que va a la IA (del .zip de WhatsApp el `chat.txt`, no el `.md`, más las
   fotos/PDF que traiga; PDF como documento; imágenes; Excel/CSV como tabla
-  con SheetJS) y el aviso amarillo "El chat menciona un documento que no
+  con SheetJS; Word `.docx`/`.odt` y el `.doc` viejo como texto con las tablas
+  fila por fila, encabezado y cuadros de texto: `word.ts`, el `.doc` con
+  `word-extractor`) y el aviso amarillo "El chat menciona un documento que no
   vino…" si hay `<documento omitido>` y ningún PDF/imagen.
   `whatsapp-chat.ts` lee el chat (`[12/17/26, 6:35:24 PM] Remitente: texto`,
   mes/día/año, varias líneas, `Tú` = NV, líneas de sistema afuera).
