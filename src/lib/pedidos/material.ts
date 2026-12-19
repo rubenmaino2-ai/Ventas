@@ -48,14 +48,84 @@ function extension(nombre: string): string {
   return m ? m[1].toLowerCase() : "";
 }
 
-function tipoImagen(nombre: string, tipo: string | null): "image/jpeg" | "image/png" | "image/gif" | "image/webp" | null {
+type TipoImagen = "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+
+export type TipoDetectado =
+  | { clase: "zip" }
+  | { clase: "texto" }
+  | { clase: "pdf" }
+  | { clase: "planilla" }
+  | { clase: "heic" }
+  | { clase: "imagen"; media: TipoImagen }
+  | { clase: "otro" };
+
+const MIME_ZIP = ["application/zip", "application/x-zip-compressed", "application/x-zip", "multipart/x-zip", "application/zip-compressed"];
+const MIME_PLANILLA = [
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.oasis.opendocument.spreadsheet",
+  "text/csv",
+  "application/csv",
+];
+const EXT_PLANILLA = ["xlsx", "xlsm", "xls", "csv", "ods"];
+const EXT_OFFICE_ZIP = ["xlsx", "xlsm", "ods", "docx", "pptx", "odt"]; // son zip por dentro, pero no son "un .zip"
+
+const empieza = (d: Uint8Array, bytes: number[], desde = 0) =>
+  d.byteLength >= desde + bytes.length && bytes.every((b, i) => d[desde + i] === b);
+const ascii = (d: Uint8Array, desde: number, largo: number) =>
+  String.fromCharCode(...d.subarray(desde, Math.min(d.byteLength, desde + largo)));
+
+/**
+ * Qué es un archivo, mirando primero el CONTENIDO (los primeros bytes),
+ * después el tipo que mandó el navegador y por último la extensión. Así un
+ * .zip de WhatsApp entra igual con application/zip (Android),
+ * application/x-zip-compressed (Chrome/Edge en Windows) o sin tipo.
+ */
+export function detectarTipo(nombre: string, tipo: string | null, datos: Uint8Array): TipoDetectado {
   const e = extension(nombre);
-  const t = (tipo ?? "").toLowerCase();
-  if (t === "image/jpeg" || e === "jpg" || e === "jpeg") return "image/jpeg";
-  if (t === "image/png" || e === "png") return "image/png";
-  if (t === "image/gif" || e === "gif") return "image/gif";
-  if (t === "image/webp" || e === "webp") return "image/webp";
-  return null;
+  const t = (tipo ?? "").toLowerCase().split(";")[0].trim();
+
+  // 1. Contenido
+  if (empieza(datos, [0x50, 0x4b, 0x03, 0x04]) || empieza(datos, [0x50, 0x4b, 0x05, 0x06])) {
+    if (["xlsx", "xlsm", "ods"].includes(e) || MIME_PLANILLA.includes(t)) return { clase: "planilla" };
+    if (EXT_OFFICE_ZIP.includes(e)) return { clase: "otro" };
+    return { clase: "zip" };
+  }
+  if (ascii(datos, 0, 5) === "%PDF-") return { clase: "pdf" };
+  if (empieza(datos, [0xff, 0xd8, 0xff])) return { clase: "imagen", media: "image/jpeg" };
+  if (empieza(datos, [0x89, 0x50, 0x4e, 0x47])) return { clase: "imagen", media: "image/png" };
+  if (ascii(datos, 0, 4) === "GIF8") return { clase: "imagen", media: "image/gif" };
+  if (ascii(datos, 0, 4) === "RIFF" && ascii(datos, 8, 4) === "WEBP") return { clase: "imagen", media: "image/webp" };
+  if (ascii(datos, 4, 4) === "ftyp" && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(ascii(datos, 8, 4))) return { clase: "heic" };
+  if (empieza(datos, [0xd0, 0xcf, 0x11, 0xe0])) {
+    // Formato viejo de Office (.xls; también .doc): solo la planilla se lee.
+    return e === "xls" || t === "application/vnd.ms-excel" ? { clase: "planilla" } : { clase: "otro" };
+  }
+
+  // 2. Tipo del navegador y extensión
+  if (MIME_ZIP.includes(t) || e === "zip") return { clase: "zip" };
+  if (t === "application/pdf" || e === "pdf") return { clase: "pdf" };
+  if (EXT_PLANILLA.includes(e) || MIME_PLANILLA.includes(t)) return { clase: "planilla" };
+  if (e === "heic" || e === "heif" || /heic|heif/.test(t)) return { clase: "heic" };
+  if (t === "image/jpeg" || e === "jpg" || e === "jpeg") return { clase: "imagen", media: "image/jpeg" };
+  if (t === "image/png" || e === "png") return { clase: "imagen", media: "image/png" };
+  if (t === "image/gif" || e === "gif") return { clase: "imagen", media: "image/gif" };
+  if (t === "image/webp" || e === "webp") return { clase: "imagen", media: "image/webp" };
+  if (t.startsWith("text/plain") || e === "txt" || e === "md") return { clase: "texto" };
+
+  // 3. Sin tipo ni extensión conocida: si es texto legible (sin bytes nulos), se lee como texto.
+  if (!t || t === "application/octet-stream") {
+    const muestra = datos.subarray(0, 4096);
+    if (muestra.byteLength > 0 && !muestra.includes(0)) {
+      try {
+        new TextDecoder("utf-8", { fatal: true }).decode(muestra.byteLength < 4096 ? muestra : muestra.subarray(0, 4000));
+        return { clase: "texto" };
+      } catch {
+        /* no es texto */
+      }
+    }
+  }
+  return { clase: "otro" };
 }
 
 const base64 = (d: Uint8Array) => Buffer.from(d).toString("base64");
@@ -72,7 +142,7 @@ export function planillaATexto(datos: Uint8Array, nombre: string): string {
 }
 
 function textoDe(datos: Uint8Array): string {
-  const t = strFromU8(datos);
+  const t = strFromU8(datos).replace(/^\uFEFF/, "");
   return t.length > MAX_TEXTO ? t.slice(-MAX_TEXTO) : t; // del chat interesa lo último
 }
 
@@ -106,8 +176,7 @@ export function armarMaterial(
     documentos++;
   };
 
-  const agregarImagen = (titulo: string, datos: Uint8Array, tipo: ReturnType<typeof tipoImagen>) => {
-    if (!tipo) return;
+  const agregarImagen = (titulo: string, datos: Uint8Array, tipo: TipoImagen) => {
     if (datos.byteLength > MAX_IMAGEN) {
       avisos.push({ nivel: "amarillo", texto: `${titulo}: la imagen pesa más de 5 MB y no se pudo leer. Subila más chica.` });
       return;
@@ -118,41 +187,57 @@ export function armarMaterial(
   };
 
   const procesar = (nombre: string, tipo: string | null, datos: Uint8Array, lectura?: Uint8Array | null, dentroDeZip = false) => {
-    const e = extension(nombre);
-    if (e === "zip" && !dentroDeZip) {
+    const d = detectarTipo(nombre, tipo, datos);
+    if (d.clase === "zip") {
+      if (dentroDeZip) return; // un zip dentro de otro no se abre
       let entradas: Record<string, Uint8Array>;
       try {
         entradas = unzipSync(datos);
       } catch {
-        avisos.push({ nivel: "amarillo", texto: `${nombre}: no se pudo abrir el .zip.` });
+        avisos.push({ nivel: "amarillo", texto: `No se pudo descomprimir el .zip "${nombre}" (¿está dañado o incompleto?). Exportá el chat de nuevo.` });
         return;
       }
-      const nombres = Object.keys(entradas).filter((n) => !n.endsWith("/") && !n.split("/").pop()!.startsWith("."));
+      const nombres = Object.keys(entradas).filter(
+        (n) => !n.endsWith("/") && !n.startsWith("__MACOSX/") && !n.split("/").pop()!.startsWith(".")
+      );
       // Del chat: el .txt (el .md es igual). Si no hay .txt, el .md.
       const txt = nombres.filter((n) => extension(n) === "txt");
       const chats = txt.length > 0 ? txt : nombres.filter((n) => extension(n) === "md").slice(0, 1);
+      const antes = bloques.length;
       for (const n of nombres) {
         const ext = extension(n);
-        if (ext === "md" || (ext === "txt" && !chats.includes(n))) continue;
-        procesar(n.split("/").pop()!, null, entradas[n], null, true);
+        if (ext === "md" && !chats.includes(n)) continue;
+        if (ext === "txt" && !chats.includes(n)) continue;
+        // El chat va como texto aunque se llame .md.
+        procesar(n.split("/").pop()!, chats.includes(n) ? "text/plain" : null, entradas[n], null, true);
+      }
+      if (bloques.length === antes && !avisos.some((a) => a.texto.includes("está vacío"))) {
+        avisos.push({ nivel: "amarillo", texto: `El .zip "${nombre}" no trae ningún chat ni archivo que se pueda leer.` });
       }
       return;
     }
-    if (e === "txt" || e === "md" || (tipo ?? "").startsWith("text/plain")) {
-      agregarTexto(nombre, textoDe(datos));
-    } else if (e === "pdf" || tipo === "application/pdf") {
+    if (d.clase === "texto") {
+      const contenido = textoDe(datos);
+      if (!contenido.trim()) {
+        avisos.push({ nivel: "amarillo", texto: `El chat exportado está vacío ("${nombre}"). Exportalo de nuevo desde WhatsApp.` });
+        return;
+      }
+      agregarTexto(nombre, contenido);
+    } else if (d.clase === "pdf") {
       agregarPdf(nombre, datos);
-    } else if (["xlsx", "xls", "csv", "ods"].includes(e)) {
+    } else if (d.clase === "planilla") {
       try {
-        bloques.push({ type: "text", text: `--- ${nombre} (planilla) ---\n${planillaATexto(datos, nombre)}` });
+        const tabla = planillaATexto(datos, nombre);
+        if (tabla.trim()) bloques.push({ type: "text", text: `--- ${nombre} (planilla) ---\n${tabla}` });
+        else avisos.push({ nivel: "amarillo", texto: `${nombre}: la planilla está vacía.` });
       } catch {
         avisos.push({ nivel: "amarillo", texto: `${nombre}: no se pudo leer la planilla.` });
       }
-    } else if (e === "heic" || e === "heif" || /heic|heif/i.test(tipo ?? "")) {
+    } else if (d.clase === "heic") {
       if (lectura) agregarImagen(nombre, lectura, "image/jpeg");
       else avisos.push({ nivel: "amarillo", texto: `${nombre}: la foto HEIC no se pudo convertir para leerla. Sacala de nuevo en JPG o mandala como captura.` });
-    } else if (tipoImagen(nombre, tipo)) {
-      agregarImagen(nombre, datos, tipoImagen(nombre, tipo));
+    } else if (d.clase === "imagen") {
+      agregarImagen(nombre, datos, d.media);
     } else if (!dentroDeZip || !/\.(opus|mp3|m4a|mp4|vcf|webm)$/i.test(nombre)) {
       avisos.push({ nivel: "info", texto: `${nombre}: tipo de archivo que no se lee (queda guardado como respaldo).` });
     }
