@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:motor": "node --experimental-strip-types --no-warnings --test scripts/probar-motor.mjs",
-    "test:ficha": "node --experimental-strip-types --no-warnings --test scripts/probar-ficha.mjs"
+    "test:ficha": "node --experimental-strip-types --no-warnings --test scripts/probar-ficha.mjs",
+    "test:pedidos": "node --experimental-strip-types --no-warnings --test scripts/probar-pedidos.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
