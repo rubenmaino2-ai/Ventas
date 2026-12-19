@@ -12,7 +12,8 @@ import assert from "node:assert/strict";
 import { zipSync, strToU8 } from "fflate";
 import { utils, write } from "xlsx";
 import { leerChatWhatsapp, pareceChatWhatsapp, chatParaIA } from "../src/lib/pedidos/whatsapp-chat.ts";
-import { armarMaterial, AVISO_DOCUMENTO_OMITIDO } from "../src/lib/pedidos/material.ts";
+import { armarMaterial, AVISO_DOCUMENTO_OMITIDO, detectarTipo } from "../src/lib/pedidos/material.ts";
+import { ESQUEMA_LECTURA, normalizarLectura } from "../src/lib/pedidos/lectura-ia.ts";
 import { armarArchivosPedido, observacionPedido, cambiosDe } from "../src/lib/pedidos/csv.ts";
 
 const CHAT = [
@@ -93,6 +94,121 @@ test("HEIC sin copia JPG: avisa; con copia: imagen", () => {
   assert.equal(sin.avisos[0].nivel, "amarillo");
   const con = armarMaterial([{ nombre: "hoja.heic", tipo: "image/heic", clase: "imagen", datos: new Uint8Array(3), lectura: new Uint8Array(3) }], null);
   assert.equal(con.bloques[1].type, "image");
+});
+
+// Chat inventado con la forma del de WhatsApp Web (BOM y LRM incluidos), sin fotos.
+const CHAT_CORTO = [
+  "\uFEFF[12/18/26, 2:07:56 PM] Metalúrgica Inventada SA: Hola Rubén, te habla Juan",
+  "[12/18/26, 2:08:13 PM] Metalúrgica Inventada SA: Necesito 100 amortiguadores 22029 300 N",
+  "[12/18/26, 4:10:52\u202FPM] Tú: Hola Juan, dale ya lo paso",
+].join("\n");
+// WhatsApp Web guarda sin comprimir (store): level 0.
+const ZIP_WEB = zipSync({ "chat.txt": strToU8(CHAT_CORTO), "chat.md": strToU8(CHAT_CORTO) }, { level: 0 });
+
+for (const [como, nombre, tipo] of [
+  ["Windows (x-zip-compressed)", "Metalúrgica Inventada SA.zip", "application/x-zip-compressed"],
+  ["Android (application/zip)", "Metalúrgica Inventada SA.zip", "application/zip"],
+  ["sin tipo", "Metalúrgica Inventada SA (1).zip", null],
+  ["octet-stream y sin extensión", "chat", "application/octet-stream"],
+]) {
+  test(`zip de WhatsApp desde ${como}: se descomprime y va como texto`, () => {
+    const m = armarMaterial([{ nombre, tipo, clase: "chat", datos: ZIP_WEB }], null);
+    assert.equal(m.bloques.length, 1);
+    assert.equal(m.bloques[0].type, "text");
+    assert.match(m.bloques[0].text, /chat de WhatsApp/);
+    assert.match(m.bloques[0].text, /100 amortiguadores 22029 300 N/);
+    assert.deepEqual(m.avisos, []);
+    assert.equal(m.pistas.contacto_whatsapp, "Metalúrgica Inventada SA");
+  });
+}
+
+test(".txt suelto (text/plain, sin tipo): se lee como chat", () => {
+  for (const tipo of ["text/plain", "", null]) {
+    const m = armarMaterial([{ nombre: "WhatsApp Chat.txt", tipo, clase: "chat", datos: strToU8(CHAT_CORTO) }], null);
+    assert.equal(m.bloques.length, 1);
+    assert.match(m.bloques[0].text, /chat de WhatsApp/);
+  }
+});
+
+test("nunca va a la IA un tipo que no acepta (solo texto, PDF e imágenes jpg/png/gif/webp)", () => {
+  const raros = [
+    { nombre: "x.zip", tipo: "application/x-zip-compressed", clase: "chat", datos: ZIP_WEB },
+    { nombre: "x.docx", tipo: null, clase: "otro", datos: zipSync({ "word/document.xml": strToU8("<w/>") }) },
+    { nombre: "audio.opus", tipo: "audio/ogg", clase: "otro", datos: new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0]) },
+    { nombre: "foto.heic", tipo: "image/heic", clase: "imagen", datos: new Uint8Array(12) },
+  ];
+  const m = armarMaterial(raros, null);
+  for (const b of m.bloques) {
+    assert.ok(b.type === "text" || b.type === "document" || b.type === "image");
+    if (b.type === "document") assert.equal(b.source.media_type, "application/pdf");
+    if (b.type === "image") assert.ok(["image/jpeg", "image/png", "image/gif", "image/webp"].includes(b.source.media_type));
+  }
+});
+
+test("detectar por contenido: PDF, JPG y zip con nombre o tipo equivocado", () => {
+  assert.equal(detectarTipo("oc", null, strToU8("%PDF-1.7 ...")).clase, "pdf");
+  assert.deepEqual(detectarTipo("foto.png", "image/png", new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), { clase: "imagen", media: "image/jpeg" });
+  assert.equal(detectarTipo("pedido.txt", "text/plain", ZIP_WEB).clase, "zip");
+  assert.equal(detectarTipo("pedido.xlsx", null, ZIP_WEB).clase, "planilla");
+  assert.equal(detectarTipo("viejo.xls", "application/vnd.ms-excel", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1])).clase, "planilla");
+  const heic = new Uint8Array([0, 0, 0, 24, ...strToU8("ftypheic")]);
+  assert.equal(detectarTipo("IMG_1234", null, heic).clase, "heic");
+});
+
+test("zip dañado o chat vacío: mensaje claro, nada a la IA", () => {
+  const roto = armarMaterial([{ nombre: "chat.zip", tipo: "application/zip", clase: "chat", datos: ZIP_WEB.subarray(0, 40) }], null);
+  assert.equal(roto.bloques.length, 0);
+  assert.match(roto.avisos[0].texto, /No se pudo descomprimir el \.zip/);
+  const vacio = armarMaterial([{ nombre: "chat.zip", tipo: "application/zip", clase: "chat", datos: zipSync({ "chat.txt": strToU8("  \n") }) }], null);
+  assert.equal(vacio.bloques.length, 0);
+  assert.match(vacio.avisos[0].texto, /El chat exportado está vacío/);
+});
+
+test("esquema de la IA dentro de los límites de la API (tipos unión ≤ 16, opcionales ≤ 24)", () => {
+  let uniones = 0;
+  let opcionales = 0;
+  const recorrer = (nodo) => {
+    if (!nodo || typeof nodo !== "object") return;
+    if (Array.isArray(nodo.type) || nodo.anyOf) uniones++;
+    if (nodo.properties) {
+      const req = new Set(nodo.required ?? []);
+      for (const [k, v] of Object.entries(nodo.properties)) {
+        if (!req.has(k)) opcionales++;
+        recorrer(v);
+      }
+    }
+    if (nodo.items) recorrer(nodo.items);
+  };
+  recorrer(ESQUEMA_LECTURA);
+  assert.ok(uniones <= 16, `tipos unión: ${uniones}`);
+  assert.ok(opcionales <= 24, `opcionales: ${opcionales}`);
+});
+
+test("lectura de la IA: vacíos y números ausentes pasan a null", () => {
+  const r = normalizarLectura({
+    tipo: "pedido",
+    cliente_pistas: { razon_social: "", emails: [], telefonos: [""], contacto: "Juan", contacto_whatsapp: "Metalúrgica Inventada SA", cuit: "" },
+    oc_numero: "",
+    fecha_pedido: "2026-12-18",
+    fecha_entrega: "",
+    urgente: false,
+    transporte: "",
+    renglones: [
+      { texto_original: "Necesito 100 amortiguadores 22029 300 N", codigo_nv: "22029", codigo_cliente: "", oem: "", descripcion: "amortiguadores",
+        cantidad: 100, fuerza_n: 300, terminales_texto: "", cambio_pedido: "", confianza: "alta" },
+    ],
+    notas: ["Saludo: te habla Juan"],
+  });
+  assert.equal(r.oc_numero, null);
+  assert.equal(r.cliente_pistas.razon_social, null);
+  assert.deepEqual(r.cliente_pistas.telefonos, []);
+  const g = r.renglones[0];
+  assert.equal(g.codigo_nv, "22029");
+  assert.equal(g.cantidad, 100);
+  assert.equal(g.fuerza_n, 300);
+  assert.equal(g.precio_unitario, null);
+  assert.equal(g.largo_mm, null);
+  assert.equal(g.cambio_pedido, null);
 });
 
 const PED = {

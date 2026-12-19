@@ -520,6 +520,21 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   `claude-sonnet-5-5`); fallback del lado del servidor activado. Si falla:
   "Error de lectura" con Reintentar o "Cargar los renglones a mano".
   Remitente y teléfono del chat se suman solos a las pistas del cliente.
+  **Esquema de la IA: sin tipos unión** (`["string","null"]`): la API acepta
+  hasta 16 en todo el esquema y con 22 rechazaba TODA lectura con un 400
+  (PED-0001/0002, 19/12/2026). Textos = string ("" = no figura), números
+  opcionales; `normalizarLectura` los pasa a null. La prueba lo controla.
+- **Tipo de archivo** (`detectarTipo` en `material.ts`): primero el
+  contenido (PK = zip, %PDF, JPG/PNG/GIF/WEBP, HEIC, .xls viejo), después el
+  MIME (`application/zip`, `x-zip-compressed` de Windows, `x-zip`,
+  `multipart/x-zip`…) y la extensión; sin tipo y legible = texto. A la IA
+  solo van texto, PDF e imágenes jpg/png/gif/webp; lo demás se convierte o
+  queda como respaldo con aviso.
+- **Errores**: `error_lectura` = mensaje para la persona ("No se pudo
+  descomprimir el .zip", "El chat exportado está vacío", "La IA no
+  respondió, probá de nuevo", "Falta configurar la clave de la IA"…);
+  `error_detalle` = lo técnico (respuesta de la API, archivos), también en
+  el log de Vercel (`[pedidos]`). Migración `20261222000010`.
 - **Base**: `ventas.guardar_lectura_pedido` (resultado → encabezado y
   renglones, aplica todas las reglas), `guardar_pedido_recibido`,
   `guardar_renglon_recibido`, `baja_renglon_recibido`,
@@ -538,7 +553,10 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   NV) → CUIT de la ficha → contactos de Gestión → razón social parecida
   (`_norm_razon` saca S.A., S.R.L., "Sociedad Anónima"…; ej. "Vassalli
   Fabril SA" → Vassalli Fabril, no Comercial) → contacto de WhatsApp que
-  nombra la empresa → prefijo de códigos aprendido. Se precarga solo con
+  nombra la empresa → razón social abreviada del Dragon contra el contacto
+  de WhatsApp o el membrete ("IND MET FRANCISCO ARRIOLA E HI" ↔ "Industrias
+  Metalúrgicas Francisco Arriola SA", `_abreviatura_coincide`, 0,75) →
+  prefijo de códigos aprendido. Se precarga solo con
   puntaje ≥ 0,85 y sin empate.
 - **Código del renglón**, en orden: código NV escrito y activo (o artículo
   del Dragon en `public.ventas.articulo`, ej. SITER053) → equivalencias del
@@ -702,4 +720,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261220000010 · Pedidos recibidos: lectura con IA, validación con semáforo, control y CSV NV/PRUEBA (aplicada 19/12/2026)
 - [x] 20261220000011 · Observación del Dragon: máximo 50 caracteres (aplicada 19/12/2026)
 - [x] 20261221000010 · Pedidos recibidos por mail: casilla de pedidos, estado Recibiendo, funciones mail_* (aplicada 19/12/2026)
+- [x] 20261222000010 · Pedidos recibidos: error_detalle, razón social abreviada (aplicada 19/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)
