@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { crearPedido, type ArchivoACargar } from "../actions";
 
 const BUCKET = "pedidos-recibidos";
-const ACEPTA = ".zip,.txt,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,.xlsx,.xls,.csv,image/*,application/pdf";
+const ACEPTA = ".zip,.txt,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,.xlsx,.xls,.csv,.ods,.docx,.doc,.odt,image/*,application/pdf";
 const MAX_ARCHIVO = 50 * 1024 * 1024;
 const PESO_LECTURA = 3.5 * 1024 * 1024; // fotos más pesadas se mandan achicadas a la IA
 

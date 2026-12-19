@@ -385,3 +385,69 @@ test("mail: texto para la IA con encabezado, aviso de reenvío y cuerpo primero"
   assert.equal(m.bloques[0].type, "text");
   assert.ok(m.bloques[0].text.startsWith("--- Mail ---\nDe: Juan"));
 });
+
+// Word inventado: encabezado con la OC, un párrafo y la tabla de renglones.
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+const p = (t) => `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
+const celda = (t) => `<w:tc><w:tcPr><w:tcW w:w="2000"/></w:tcPr>${p(t)}</w:tc>`;
+const fila = (...cs) => `<w:tr><w:trPr/>${cs.map(celda).join("")}</w:tr>`;
+function wordInventado() {
+  return zipSync({
+    "[Content_Types].xml": strToU8("<Types/>"),
+    "word/document.xml": strToU8(
+      `<?xml version="1.0"?><w:document ${W}><w:body>` +
+        p("Orden de Compra N&#176; 4521") +
+        `<w:p><w:r><w:t>Entrega:</w:t></w:r><w:r><w:tab/><w:t>20/01/2027</w:t></w:r></w:p>` +
+        `<w:tbl><w:tblPr><w:tblW w:w="5000"/></w:tblPr>` +
+        fila("Código", "Descripción", "Cant.", "Precio") +
+        fila("20155G", "Resorte gas 300N &amp; rótula", "10", "65.000") +
+        fila("16004", "Resorte gas", "4", "") +
+        `</w:tbl>` +
+        p("Firma: Compras") +
+        `</w:body></w:document>`
+    ),
+    "word/header1.xml": strToU8(`<w:hdr ${W}>${p("Metalúrgica Ejemplo S.A. - CUIT 30-11111111-1")}</w:hdr>`),
+    "word/header2.xml": strToU8(`<w:hdr ${W}>${p("Metalúrgica Ejemplo S.A. - CUIT 30-11111111-1")}</w:hdr>`),
+  });
+}
+
+test("word: .docx a texto con encabezado y la tabla fila por fila", () => {
+  const datos = wordInventado();
+  assert.deepEqual(detectarTipo("OC 4521.docx", null, datos), { clase: "word" });
+  assert.deepEqual(detectarTipo("OC.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", datos), { clase: "word" });
+  const m = armarMaterial([{ nombre: "OC 4521.docx", tipo: null, clase: "otro", datos }], null);
+  assert.equal(m.avisos.length, 0);
+  const t = m.bloques[0].text;
+  assert.match(t, /documento de Word/);
+  assert.match(t, /\[Encabezado\]\nMetalúrgica Ejemplo S\.A\. - CUIT 30-11111111-1/);
+  assert.equal(t.match(/Metalúrgica/g).length, 1, "el encabezado repetido va una vez");
+  assert.match(t, /Orden de Compra N° 4521/);
+  assert.match(t, /Entrega: 20\/01\/2027/);
+  assert.match(t, /Código \| Descripción \| Cant\. \| Precio\n20155G \| Resorte gas 300N & rótula \| 10 \| 65\.000\n16004 \| Resorte gas \| 4 \| \n/);
+  assert.match(t, /Firma: Compras$/);
+});
+
+test("word: sin extensión, dentro de un zip, y .doc viejo con aviso", () => {
+  const datos = wordInventado();
+  const sinNombre = armarMaterial([{ nombre: "adjunto", tipo: "application/octet-stream", clase: "otro", datos }], null);
+  assert.match(sinNombre.bloques[0].text, /20155G \| Resorte gas/);
+  const zip = zipSync({ "WhatsApp Chat.txt": strToU8(CHAT), "OC.docx": datos });
+  const enZip = armarMaterial([{ nombre: "chat.zip", tipo: "application/zip", clase: "chat", datos: zip }], null);
+  assert.ok(enZip.bloques.some((b) => b.type === "text" && /16004 \| Resorte gas \| 4/.test(b.text)));
+  const doc = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]);
+  const viejo = armarMaterial([{ nombre: "OC.doc", tipo: "application/msword", clase: "otro", datos: doc }], null);
+  assert.equal(viejo.bloques.length, 0);
+  assert.match(viejo.avisos[0].texto, /Word viejo \(\.doc\).*\.docx o PDF/);
+});
+
+test("word: .odt (LibreOffice) con tabla", () => {
+  const xml =
+    `<office:document-content><office:body><office:text>` +
+    `<text:h>Pedido 77</text:h><text:p>Cliente: <text:span>Taller Ejemplo</text:span></text:p>` +
+    `<table:table><table:table-column/><table:table-row><table:table-cell><text:p>20155G</text:p></table:table-cell>` +
+    `<table:table-cell><text:p>6</text:p></table:table-cell></table:table-row></table:table>` +
+    `</office:text></office:body></office:document-content>`;
+  const datos = zipSync({ mimetype: strToU8("application/vnd.oasis.opendocument.text"), "content.xml": strToU8(xml) });
+  const m = armarMaterial([{ nombre: "pedido.odt", tipo: null, clase: "otro", datos }], null);
+  assert.match(m.bloques[0].text, /Pedido 77\nCliente: Taller Ejemplo\n\n20155G \| 6/);
+});
