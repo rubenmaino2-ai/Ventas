@@ -527,12 +527,39 @@ test("ia: con Gemini y sin Claude, el error es el de Gemini", async () => {
   process.env.GEMINI_API_KEY = "clave-de-prueba";
   const antes = process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
-  const g = simularGoogle([{ estado: 404, json: { error: { status: "NOT_FOUND", message: "model not found" } } }]);
+  const noExiste = { estado: 404, json: { error: { status: "NOT_FOUND", message: "model not found" } } };
+  const g = simularGoogle([noExiste, { ...noExiste }]);
   try {
     await assert.rejects(leerPedidoConIA([{ type: "text", text: "x" }]), /modelo de Gemini/);
   } finally {
     g.restaurar();
     if (antes !== undefined) process.env.ANTHROPIC_API_KEY = antes;
     delete process.env.GEMINI_API_KEY;
+  }
+});
+
+test("gemini: modelo saturado → prueba el siguiente; todos saturados → mensaje de saturado", async () => {
+  process.env.GEMINI_API_KEY = "clave-de-prueba";
+  process.env.GEMINI_MODEL = "gemini-4-hydrogen";
+  const saturado = { estado: 503, json: { error: { status: "UNAVAILABLE", message: "high demand" } } };
+  let g = simularGoogle([saturado, respuestaOk(LECTURA_OK)]);
+  try {
+    const { resultado } = await leerConGemini([{ type: "text", text: "x" }]);
+    assert.equal(resultado.oc_numero, "4245");
+    assert.match(g.pedidos[0].url, /gemini-4-hydrogen:/);
+    assert.match(g.pedidos[1].url, /gemini-flash-latest:/);
+  } finally {
+    g.restaurar();
+  }
+  g = simularGoogle([saturado, saturado, { estado: 404, json: { error: { status: "NOT_FOUND", message: "no" } } }]);
+  try {
+    await assert.rejects(leerConGemini([{ type: "text", text: "x" }]), (e) => {
+      assert.match(e.detalle, /gemini-4-hydrogen 503.*gemini-flash-latest 503.*gemini-flash-lite-latest 404/);
+      return true;
+    });
+    assert.equal(g.pedidos.length, 3, "con un 404 en la lista no hace la vuelta extra");
+  } finally {
+    g.restaurar();
+    delete process.env.GEMINI_MODEL;
   }
 });

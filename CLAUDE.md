@@ -525,7 +525,10 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   **Gemini** (`lectura-gemini.ts`, API REST, mismas instrucciones y esquema;
   si Google no acepta el esquema va como JSON libre): con `GEMINI_API_KEY`
   en Vercel lee primero Gemini (`GEMINI_MODEL`, por defecto
-  `gemini-flash-latest`) y, si falla y hay `ANTHROPIC_API_KEY`, Claude de
+  `gemini-flash-latest`; si está saturado o no existe prueba los
+  siguientes: `GEMINI_MODEL` admite varios con coma, después
+  `GEMINI_MODEL_RESPALDO`, `gemini-flash-latest` y `gemini-flash-lite-latest`)
+  y, si falla y hay `ANTHROPIC_API_KEY`, Claude de
   respaldo (`ia.ts` → `leerPedidoConIA`). Sin `GEMINI_API_KEY`, solo Claude.
   Plan gratis de Google: lo enviado puede usarse para mejorar sus productos
   (Ruben decidió probarlo igual) y tiene límite por minuto/día (429 →

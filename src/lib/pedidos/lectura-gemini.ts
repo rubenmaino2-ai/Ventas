@@ -15,11 +15,24 @@ import { ErrorLectura, ESQUEMA_LECTURA, INSTRUCCIONES, normalizarLectura, type B
  */
 
 const MODELO_POR_DEFECTO = "gemini-flash-latest";
+// Si el modelo elegido está saturado (o no existe), se prueban estos en orden.
+const MODELOS_RESPALDO = ["gemini-flash-latest", "gemini-flash-lite-latest"];
 const URL_API = "https://generativelanguage.googleapis.com/v1beta/models";
-const ESPERA_MS = 90_000; // con un reintento y el respaldo de Claude entra en los 300 s de Vercel
+const ESPERA_MS = 60_000; // varios modelos y el respaldo de Claude tienen que entrar en los 300 s de Vercel
 
 export function modeloGemini(): string {
-  return process.env.GEMINI_MODEL?.trim() || MODELO_POR_DEFECTO;
+  return process.env.GEMINI_MODEL?.split(",")[0]?.trim() || MODELO_POR_DEFECTO;
+}
+
+/**
+ * Modelos a probar en orden: los de GEMINI_MODEL (se pueden poner varios
+ * separados por coma) o GEMINI_MODEL_RESPALDO, y después los de respaldo,
+ * sin repetir.
+ */
+export function modelosGemini(): string[] {
+  const lista = (v: string | undefined) => (v ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+  const todos = [...lista(process.env.GEMINI_MODEL), ...lista(process.env.GEMINI_MODEL_RESPALDO), ...MODELOS_RESPALDO];
+  return [...new Set(todos)];
 }
 
 type ParteGemini = { text: string } | { inlineData: { mimeType: string; data: string } };
@@ -85,7 +98,6 @@ const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function leerConGemini(bloques: BloqueEntrada[]): Promise<{ resultado: ResultadoLectura; modelo: string }> {
   if (!process.env.GEMINI_API_KEY) throw new ErrorLectura("Falta configurar la clave de Gemini (GEMINI_API_KEY en Vercel).", "GEMINI_API_KEY vacía");
-  const modelo = modeloGemini();
   const contenido = [
     {
       role: "user",
@@ -112,28 +124,51 @@ export async function leerConGemini(bloques: BloqueEntrada[]): Promise<{ resulta
     generationConfig: { responseMimeType: "application/json", maxOutputTokens: 16000 },
   };
 
+  // Cada modelo, en orden. Saturado (429/5xx), sin respuesta o inexistente
+  // (404) → el siguiente, sin esperar. Si todos estaban saturados, una
+  // vuelta más con el primero después de unos segundos.
+  const modelos = modelosGemini();
+  const fallos: string[] = [];
+  let ultimoError: unknown = null;
   let respuesta: RespuestaGemini | null = null;
+  let modelo = modelos[0];
   let cuerpo: unknown = conEsquema;
-  for (let intento = 1; intento <= 3 && !respuesta; intento++) {
-    try {
-      respuesta = await pedir(modelo, cuerpo);
-    } catch (e) {
-      if (e instanceof ErrorHttp && e.estado === 400 && cuerpo === conEsquema && /schema/i.test(e.message)) {
-        console.error("[pedidos] Gemini no aceptó el esquema, va sin esquema:", e.message.slice(0, 300));
-        cuerpo = sinEsquema;
-        continue;
+  const pasarAlSiguiente = (e: unknown) =>
+    e instanceof ErrorHttp ? e.estado === 429 || e.estado === 404 || e.estado >= 500 : !(e instanceof ErrorLectura);
+  const turnos = [...modelos, modelos[0]];
+  for (let i = 0; i < turnos.length && !respuesta; i++) {
+    modelo = turnos[i];
+    if (i === modelos.length) {
+      // La vuelta extra solo si todo fue saturación (no por una clave mala).
+      if (!fallos.length || !fallos.every((f) => / (429|5\d\d|sin respuesta)/.test(f))) break;
+      await espera(8000);
+    }
+    for (let schemaIntento = 0; schemaIntento < 2 && !respuesta; schemaIntento++) {
+      try {
+        respuesta = await pedir(modelo, cuerpo);
+      } catch (e) {
+        if (e instanceof ErrorHttp && e.estado === 400 && cuerpo === conEsquema && /schema/i.test(e.message)) {
+          console.error("[pedidos] Gemini no aceptó el esquema, va sin esquema:", e.message.slice(0, 300));
+          cuerpo = sinEsquema;
+          continue;
+        }
+        ultimoError = e;
+        fallos.push(`${modelo} ${e instanceof ErrorHttp ? e.estado : "sin respuesta"}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 400));
+        if (!pasarAlSiguiente(e)) {
+          const err = errorDeGemini(e);
+          console.error("[pedidos] lectura Gemini:", err.detalle);
+          throw err;
+        }
+        break;
       }
-      const reintentable = e instanceof ErrorHttp ? e.estado === 429 || e.estado >= 500 : !(e instanceof ErrorLectura);
-      if (reintentable && intento < 2) {
-        await espera(intento * 8000);
-        continue;
-      }
-      const err = errorDeGemini(e);
-      console.error("[pedidos] lectura Gemini:", err.detalle);
-      throw err;
     }
   }
-  if (!respuesta) throw new ErrorLectura("Gemini no respondió, probá de nuevo.", "Gemini sin respuesta");
+  if (!respuesta) {
+    const base = errorDeGemini(ultimoError);
+    const err = new ErrorLectura(base.message, fallos.join(" | ").slice(0, 2000));
+    console.error("[pedidos] lectura Gemini:", err.detalle);
+    throw err;
+  }
 
   if (respuesta.promptFeedback?.blockReason) {
     throw new ErrorLectura("Gemini no quiso leer este material. Cargá los renglones a mano.", `blockReason ${respuesta.promptFeedback.blockReason}`);
