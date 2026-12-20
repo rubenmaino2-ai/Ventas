@@ -31,6 +31,9 @@ export type RenglonRecibido = {
   sugerencias: { tipo: string; prefijo?: string }[];
   cantidad: number | null;
   precio: number | null;
+  /** Precio de lista que puso la base (mientras precio = precio_lista, viene de la lista). */
+  precio_lista: number | null;
+  precio_lista_nombre: string | null;
   fuerza_n: number | null;
   id_insumo_carter: string | null;
   id_insumo_vastago: string | null;

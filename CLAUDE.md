@@ -591,7 +591,17 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   últimas 3 facturas del cliente de ese código (`public.ventas`; neto =
   (total − IVA) / cantidad, ya con su descuento; notas de crédito afuera),
   últimas 3 cotizaciones enviadas y el precio de su lista. Solo lectura;
-  "Usar" copia el precio sin IVA al renglón. Sin cliente elegido avisa.
+  "Usar" copia el precio sin IVA al renglón (cotizaciones y lista; las
+  facturas NO tienen "Usar": ya vienen descontadas y el CSV manda el % aparte,
+  sería doble descuento). Sin cliente elegido avisa.
+- **Precio de lista** (migración `20261225000010`): si el pedido no trae
+  precio, `_validar_renglon_recibido` pone el de la lista del cliente
+  (`public.clientes.lista_precio` → `dragon_listas_precios.precio_neto`, sin
+  IVA y **sin descontar**: el descuento del cliente va en su columna del CSV
+  y lo aplica el Dragon). `precio_lista` / `precio_lista_nombre` = lo que puso
+  la base: mientras `precio = precio_lista` se recalcula al cambiar cliente
+  o código; un precio escrito a mano no se toca. Info "Precio de la lista
+  GEN (sin IVA, sin descontar…)"; si el código no está en la lista, amarillo.
 - **Cambios de fuerza o terminales NO crean código** (decisión de Ruben): la
   base arma `observacion_auto` ("20155G: 1000N, terminal cárter ROTULA
   PLASTICA CHINA R8x1.25") y se suma lo escrito a mano.
@@ -776,4 +786,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261222000010 · Pedidos recibidos: error_detalle, razón social abreviada (aplicada 19/12/2026)
 - [x] 20261223000010 · Pedidos recibidos: "Ver precios" por renglón (aplicada 19/12/2026)
 - [x] 20261224000010 · Para el Dragon: un archivo por base con pedidos y cotizaciones, historial de archivos (aplicada 19/12/2026)
+- [x] 20261225000010 · Pedidos recibidos: precio de la lista del cliente cuando el pedido no lo trae (aplicada 20/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)
