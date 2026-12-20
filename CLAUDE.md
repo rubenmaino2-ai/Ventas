@@ -593,7 +593,16 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   últimas 3 cotizaciones enviadas y el precio de su lista. Solo lectura;
   "Usar" copia el precio sin IVA al renglón (cotizaciones y lista; las
   facturas NO tienen "Usar": ya vienen descontadas y el CSV manda el % aparte,
-  sería doble descuento). Sin cliente elegido avisa.
+  sería doble descuento). Sin cliente elegido avisa. Cada factura dice
+  cuánto quedó abajo de la lista de HOY (`desc_lista`).
+- **Cómo le cobramos** (arriba de "Ver precios", migración
+  `20261226000010`, `ventas._patron_precio_cliente`): el Dragon no guarda si
+  fue lista + descuento o precio fijo; se deduce de la última factura del
+  cliente con 2 o más códigos de su lista. Todos con el mismo % abajo de la
+  lista de hoy (±1 punto) → "Compra con lista GEN y descuento" (verde);
+  cada código con distinto % → "Precio especial por código" (amarillo,
+  revisar); un solo código → no alcanza. Factura de más de 2 meses → aviso
+  (la lista subió, el % da más alto que el de la ficha). Solo muestra.
 - **Precio de lista** (migración `20261225000010`): si el pedido no trae
   precio, `_validar_renglon_recibido` pone el de la lista del cliente
   (`public.clientes.lista_precio` → `dragon_listas_precios.precio_neto`, sin
@@ -787,4 +796,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261223000010 · Pedidos recibidos: "Ver precios" por renglón (aplicada 19/12/2026)
 - [x] 20261224000010 · Para el Dragon: un archivo por base con pedidos y cotizaciones, historial de archivos (aplicada 19/12/2026)
 - [x] 20261225000010 · Pedidos recibidos: precio de la lista del cliente cuando el pedido no lo trae (aplicada 20/12/2026)
+- [x] 20261226000010 · "Ver precios": cómo le cobramos (lista + descuento o precio especial) y % contra la lista (aplicada 20/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)
