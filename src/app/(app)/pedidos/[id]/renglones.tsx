@@ -445,6 +445,20 @@ type PrecioAnterior = {
   descuento_pct?: number;
   precio_neto: number;
   precio_final: number;
+  /** Facturas: cuánto abajo de la lista de HOY quedó lo que pagó (%). */
+  desc_lista?: number | null;
+};
+type Patron = {
+  tipo: "lista_descuento" | "lista_sin_descuento" | "precio_especial" | "un_codigo" | "sin_facturas" | "sin_lista";
+  lista?: string;
+  comprobante?: string;
+  fecha?: string;
+  codigos?: number;
+  desc_min?: number;
+  desc_max?: number;
+  desc_prom?: number;
+  descuento_ficha?: number | null;
+  vieja?: boolean;
 };
 type Precios = {
   sin_cliente?: boolean;
@@ -453,7 +467,75 @@ type Precios = {
   facturas?: PrecioAnterior[];
   cotizaciones?: PrecioAnterior[];
   lista?: { lista: string; precio_neto: number | null; precio_final: number | null } | null;
+  patron?: Patron | null;
 };
+
+const pct = (n: number | null | undefined) => `${formatNumero(n ?? 0)} %`;
+
+/**
+ * "Cómo le cobramos": lo deduce la base de su última factura con 2 o más
+ * códigos (ventas._patron_precio_cliente). Todos con el mismo % abajo de la
+ * lista = lista con descuento; cada uno distinto = precio especial.
+ */
+function ComoLeCobramos({ patron }: { patron: Patron }) {
+  const factura = patron.comprobante ? `${patron.comprobante} del ${formatFechaISO(patron.fecha)}` : "";
+  let texto: React.ReactNode;
+  let clase = "border-hud-line text-muted-foreground";
+  switch (patron.tipo) {
+    case "lista_descuento":
+      clase = "border-hud-ok/40 text-hud-ok";
+      texto = (
+        <>
+          <b>Compra con lista {patron.lista} y descuento.</b> En la factura {factura} los {patron.codigos} códigos quedaron
+          parejos a −{pct(patron.desc_prom)} de la lista de hoy (la ficha dice {pct(patron.descuento_ficha)}). Va el precio
+          de lista y el descuento lo aplica el Dragon.
+        </>
+      );
+      break;
+    case "lista_sin_descuento":
+      clase = "border-hud-ok/40 text-hud-ok";
+      texto = (
+        <>
+          <b>Compra con lista {patron.lista} sin descuento.</b> En la factura {factura} pagó el precio de lista.
+        </>
+      );
+      break;
+    case "precio_especial":
+      clase = "border-hud-warn/40 text-hud-warn";
+      texto = (
+        <>
+          <b>Precio especial por código.</b> En la factura {factura} cada código quedó con un % distinto de la lista{" "}
+          {patron.lista} (de −{pct(patron.desc_min)} a −{pct(patron.desc_max)}). Revisá el precio contra sus compras
+          anteriores: puede tener precio fijo sin descuento.
+        </>
+      );
+      break;
+    case "un_codigo":
+      texto = (
+        <>
+          No alcanza para saberlo: su última factura ({factura}) tiene un solo código de la lista {patron.lista} (quedó a −
+          {pct(patron.desc_prom)}).
+        </>
+      );
+      break;
+    case "sin_facturas":
+      texto = <>No tiene facturas de códigos de su lista {patron.lista}: no se puede saber cómo le cobramos.</>;
+      break;
+    default:
+      texto = <>El cliente no tiene lista de precios cargada en el Dragon.</>;
+  }
+  return (
+    <div className={cn("rounded border px-2 py-1", clase)}>
+      <p>{texto}</p>
+      {patron.vieja && ["lista_descuento", "precio_especial", "un_codigo"].includes(patron.tipo) && (
+        <p className="text-muted-foreground">
+          Ojo: la factura tiene más de 2 meses y la lista subió desde entonces, por eso el % da más alto que el de la
+          ficha.
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * "Ver precios": últimas 3 facturas del cliente de ese código, últimas 3
@@ -506,6 +588,9 @@ function PreciosAnteriores({
       <td className="py-0.5 pr-3 text-right">{formatNumero(x.cantidad)} u.</td>
       <td className="py-0.5 pr-3 text-right font-semibold">{formatPesos(x.precio_neto)}</td>
       <td className="py-0.5 pr-3 text-right text-muted-foreground">{formatPesos(x.precio_final)} c/IVA</td>
+      <td className="py-0.5 pr-3 text-muted-foreground">
+        {x.desc_lista != null ? `−${formatNumero(x.desc_lista)} % de la lista hoy` : ""}
+      </td>
       <td className="py-0.5">{conUsar ? usar(x.precio_neto) : null}</td>
     </tr>
   );
@@ -528,6 +613,7 @@ function PreciosAnteriores({
         <p className="text-muted-foreground">El renglón no tiene código.</p>
       ) : (
         <div className="space-y-1.5">
+          {datos.patron && <ComoLeCobramos patron={datos.patron} />}
           <div>
             <p className="text-mono-label text-[10px] text-muted-foreground">Últimas compras (facturas del Dragon, ya descontadas: solo referencia)</p>
             {datos.facturas?.length ? (
