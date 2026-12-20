@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CircleAlert, Mail, Plus, Upload } from "lucide-react";
+import { CircleAlert, FileOutput, Mail, Plus, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/sesion";
 import { claveDiaAR } from "@/lib/fechas";
@@ -86,12 +86,20 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
             controla antes de pasarlo al Dragon.
           </p>
         </div>
-        <Button asChild>
-          <Link href="/pedidos/nuevo">
-            <Plus className="size-4" />
-            Cargar pedido
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href="/pedidos/dragon">
+              <FileOutput className="size-4" />
+              Para el Dragon
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link href="/pedidos/nuevo">
+              <Plus className="size-4" />
+              Cargar pedido
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <form className="grid gap-3 rounded-md border border-hud-line bg-hud-panel/60 p-3 sm:grid-cols-[220px_1fr_auto] sm:items-end">

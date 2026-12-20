@@ -250,8 +250,6 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
           idCorrige={c.id_corrige}
           contactoEmail={doc.contacto_email}
           esPrueba={c.es_prueba}
-          plazoDias={doc.plazo_entrega_dias}
-          fechaEntregaPedido={c.fecha_entrega_pedido}
           prospecto={
             c.id_cliente === null && c.id_prospecto
               ? { nombre: doc.prospecto?.nombre ?? c.cliente_razon_social, cuit: doc.prospecto?.cuit ?? null }
