@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CheckCheck, CircleAlert, Download, FileText, Loader2, RotateCcw, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { CheckCheck, CircleAlert, Download, FileOutput, FileText, Loader2, RotateCcw, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { formatFechaISO, formatNumero } from "@/lib/formato";
@@ -458,14 +458,21 @@ export function ControlPedido({
         {/* ---- Acciones */}
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-hud-line bg-hud-panel/60 p-3">
           {pedido.estado === "para_controlar" && (
-            <Button onClick={() => ejecutar(() => controlarPedido(id), "Pedido controlado. Ya podés bajar el CSV.")} disabled={ocupado || rojos}>
+            <Button onClick={() => ejecutar(() => controlarPedido(id), "Pedido controlado. Ya está en Para el Dragon.")} disabled={ocupado || rojos}>
               <CheckCheck className="size-4" /> Controlado
             </Button>
           )}
           {["controlado", "csv_generado", "ingresado"].includes(pedido.estado) && (
-            <Button onClick={csv} disabled={ocupado}>
-              <Download className="size-4" /> {pedido.estado === "controlado" ? "Generar CSV para el Dragon" : "Volver a bajar el CSV"}
-            </Button>
+            <>
+              <Button asChild>
+                <Link href="/pedidos/dragon">
+                  <FileOutput className="size-4" /> Ver en Para el Dragon
+                </Link>
+              </Button>
+              <Button variant="ghost" onClick={csv} disabled={ocupado}>
+                <Download className="size-4" /> {pedido.estado === "controlado" ? "CSV solo de este pedido" : "Volver a bajar su CSV"}
+              </Button>
+            </>
           )}
           {!["ingresado", "descartado"].includes(pedido.estado) && (
             <Button variant="ghost" onClick={() => setDescartando(true)} disabled={ocupado}>

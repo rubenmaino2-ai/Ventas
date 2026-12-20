@@ -16,13 +16,33 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const apps = await leerSelectorApps(supabase);
 
   // Pedidos recibidos "Para controlar" (aviso solo dentro de la app).
-  const { count: paraControlar } = await supabase
-    .schema("ventas")
-    .from("pedidos_recibidos")
-    .select("id_pedido_recibido", { count: "exact", head: true })
-    .eq("activo", true)
-    .eq("estado", "para_controlar");
-  const contadores = { "/pedidos": paraControlar ?? 0 };
+  // "Para el Dragon": pedidos Controlados + cotizaciones Aprobadas de clientes del Dragon.
+  const [{ count: paraControlar }, { count: pedidosListos }, { count: cotizacionesListas }] = await Promise.all([
+    supabase
+      .schema("ventas")
+      .from("pedidos_recibidos")
+      .select("id_pedido_recibido", { count: "exact", head: true })
+      .eq("activo", true)
+      .eq("estado", "para_controlar"),
+    supabase
+      .schema("ventas")
+      .from("pedidos_recibidos")
+      .select("id_pedido_recibido", { count: "exact", head: true })
+      .eq("activo", true)
+      .eq("estado", "controlado"),
+    supabase
+      .schema("ventas")
+      .from("cotizaciones")
+      .select("id_cotizacion", { count: "exact", head: true })
+      .eq("activo", true)
+      .eq("es_prueba", false)
+      .eq("estado", "aprobada")
+      .not("id_cliente", "is", null),
+  ]);
+  const contadores = {
+    "/pedidos": paraControlar ?? 0,
+    "/pedidos/dragon": (pedidosListos ?? 0) + (cotizacionesListas ?? 0),
+  };
 
   return (
     <div className="min-h-screen bg-background">

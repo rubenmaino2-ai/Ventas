@@ -122,10 +122,11 @@ que estar en *Exposed schemas* de la Data API de Supabase.
 
 ## Fecha de entrega y terminales
 
-- La cotización (pantalla y PDF) muestra solo el plazo en días. Al tocar
-  "Generar pedido para Dragon" se confirma la fecha de entrega (hoy + plazo,
-  editable, no antes de hoy) y va en la columna 5 del CSV
-  (`generarPedidoDragon(id, fecha)` → `marcar_pedido_generado(id, fecha)`).
+- La cotización (pantalla y PDF) muestra solo el plazo en días. Al generar
+  el archivo en "Para el Dragon" se confirma la fecha de entrega de cada
+  cotización (hoy + plazo, editable, no antes de hoy) y va en la columna 5
+  del CSV (`generarArchivoDragon` → `registrar_archivo_dragon` →
+  `marcar_pedido_generado(id, fecha)`).
 - Terminales: código + descripción en todos lados ("5R – ROT. FIJA …"),
   helpers `terminalTexto` / `terminalesTexto` de `@/lib/cotizaciones`. La
   descripción sale de `produccion.terminales` sin "SUBC. RESORTE SUP./INF."
@@ -701,6 +702,39 @@ cliente; código NV; cantidad; entrega AAAAMMDD; precio con PUNTO; COT-xxxx;
 % descuento con punto (siempre, aunque sea 0). Solo con la cotización
 Aprobada; pasa a Pedido generado (se puede volver a bajar).
 
+**El Dragon arma UN pedido por cada combinación cliente + observación**
+(probado el 19/12/2026 en la base PRUEBA, pedidos 167 a 170). La base (NV /
+PRUEBA) es la que está abierta al importar. Importar dos veces el mismo
+archivo duplica los pedidos.
+
+### Para el Dragon (`/pedidos/dragon`, migración `20261224000010`)
+
+Una sola pantalla y **un solo archivo por base** con todo lo que va al
+Dragon: pedidos recibidos Controlados y cotizaciones Aprobadas (de clientes
+del Dragon, sin pruebas). Menú "Para el Dragon" con contador de listos.
+
+- `ventas.para_dragon()`: filas unificadas con `estado_dragon` = `listo`
+  (Controlado / Aprobada), `en_archivo` (CSV generado / Pedido generado),
+  `ingresado` (Ingresado / Convertida, últimos 7 días; se ve al día
+  siguiente, la exportación del Dragon es a las 6 am) o `bloqueado`
+  (prospecto sin vincular, esperando alta de código) con el motivo.
+- Se tildan (o "Tildar todos los listos") → confirmación con la fecha de
+  entrega de cada cotización → `generarArchivoDragon` (`pedidos/dragon/actions.ts`)
+  arma TODO primero (`armarPedidoRecibido` de `lib/pedidos/armar-servidor.ts`
+  = `armarArchivosPedido`, y `armarPedidoDragon`); si algo falla no se marca
+  nada. Sale `DRAGON-AAAAMMDD-HHMM-NV.csv` y, si hay, `…-PRUEBA.csv` (un
+  50/50 va en los dos).
+- `ventas.registrar_archivo_dragon(p)` marca con las funciones de siempre
+  (`marcar_csv_pedido_recibido`, `marcar_pedido_generado`) y guarda
+  `ventas.archivos_dragon` (contenido, base, quién, cuándo, lote) y
+  `ventas.archivos_dragon_items` (qué PED / COT llevó cada archivo).
+  Historial con "Bajar" (`archivos_dragon_lista`, el archivo tal cual salió).
+- Contra duplicados: lo que está "En archivo" se puede volver a tildar, pero
+  la confirmación avisa en rojo ("Sí, generar igual"). Aviso arriba si algo
+  está "En archivo" hace más de 2 días y no aparece en el Dragon.
+- En la cotización el botón es "Ver en Pedidos (para el Dragon)" (ya no baja
+  su CSV). El pedido recibido conserva "CSV solo de este pedido".
+
 ## Integración con las otras apps
 
 - **Login único**: `src/lib/supabase/cookies.ts` IGUAL en todos los repos
@@ -741,4 +775,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261221000010 · Pedidos recibidos por mail: casilla de pedidos, estado Recibiendo, funciones mail_* (aplicada 19/12/2026)
 - [x] 20261222000010 · Pedidos recibidos: error_detalle, razón social abreviada (aplicada 19/12/2026)
 - [x] 20261223000010 · Pedidos recibidos: "Ver precios" por renglón (aplicada 19/12/2026)
+- [x] 20261224000010 · Para el Dragon: un archivo por base con pedidos y cotizaciones, historial de archivos (aplicada 19/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -21,8 +22,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { claveDiaActual } from "@/lib/fechas";
-import { formatFechaISO, sumarDias } from "@/lib/formato";
 import { Buscador } from "./buscador";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +43,6 @@ import {
   corregirCotizacion,
   eliminarCotizacion,
   enviarPorMail,
-  generarPedidoDragon,
   marcarPrueba,
   prepararWhatsapp,
   registrarEnvio,
@@ -72,8 +70,6 @@ export function AccionesCotizacion({
   esPrueba,
   antesDe,
   bloqueado = false,
-  plazoDias = 0,
-  fechaEntregaPedido = null,
   prospecto = null,
   idCorrige = null,
 }: {
@@ -84,10 +80,6 @@ export function AccionesCotizacion({
   esPrueba: boolean;
   antesDe?: () => Promise<boolean>;
   bloqueado?: boolean;
-  /** Plazo de entrega de la cotización: la fecha del pedido sale de hoy + plazo. */
-  plazoDias?: number;
-  /** Fecha de entrega del último pedido generado (para volver a bajarlo). */
-  fechaEntregaPedido?: string | null;
   /** Cotización a un prospecto todavía no vinculado con un cliente del Dragon. */
   prospecto?: { nombre: string; cuit: string | null } | null;
   /** Revisión (COT-0012-R1): a cuál corrige. Al eliminarla, la original vuelve a su estado. */
@@ -97,9 +89,8 @@ export function AccionesCotizacion({
   const supabase = useMemo(() => createClient(), []);
   const [pendiente, iniciar] = useTransition();
   const [dialogo, setDialogo] = useState<
-    null | "mail" | "rechazo" | "anular" | "compartir" | "pedido" | "vincular"
+    null | "mail" | "rechazo" | "anular" | "compartir" | "vincular"
   >(null);
-  const [fechaPedido, setFechaPedido] = useState("");
   const [sugeridos, setSugeridos] = useState<ClienteDragon[] | null>(null);
   const [elegido, setElegido] = useState<ClienteDragon | null>(null);
   const [mail, setMail] = useState(contactoEmail ?? "");
@@ -239,14 +230,6 @@ export function AccionesCotizacion({
     router.refresh();
   }
 
-  /** Paso de confirmación: fecha de entrega = hoy + plazo (o la del último pedido), editable. */
-  function abrirPedido() {
-    const hoy = claveDiaActual();
-    const anterior = fechaEntregaPedido && fechaEntregaPedido >= hoy ? fechaEntregaPedido : null;
-    setFechaPedido(anterior ?? sumarDias(hoy, plazoDias));
-    setDialogo("pedido");
-  }
-
   function abrirVincular() {
     setElegido(null);
     setSugeridos(null);
@@ -264,27 +247,6 @@ export function AccionesCotizacion({
     const { data, error } = await supabase.schema("ventas").rpc("buscar_clientes", { p_texto: texto, p_limite: 15 });
     if (error) toast.error(error.message);
     return (data ?? []) as ClienteDragon[];
-  }
-
-  function pedidoDragon() {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaPedido)) return void toast.error("Elegí la fecha de entrega.");
-    iniciar(async () => {
-      const r = await generarPedidoDragon(id, fechaPedido);
-      if (!r.ok || !r.datos) {
-        toast.error(r.ok ? "No se pudo generar el pedido." : r.error);
-        return;
-      }
-      const blob = new Blob([r.datos.contenido], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = r.datos.nombre;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success(`Descargado ${r.datos.nombre}. Importalo en el Dragon (diseño 00PEDIDO).`);
-      setDialogo(null);
-      router.refresh();
-    });
   }
 
   return (
@@ -341,33 +303,22 @@ export function AccionesCotizacion({
               </Button>
             </>
           )}
-          {estado === "aprobada" && !prospecto && (
-            <Button onClick={abrirPedido} disabled={ocupado} className="bg-hud-blue text-white hover:bg-hud-blue/90">
-              <FileDown className="size-4" /> Generar pedido para Dragon
+          {(estado === "aprobada" || estado === "pedido_generado") && !prospecto && (
+            <Button asChild className="bg-hud-blue text-white hover:bg-hud-blue/90">
+              <Link href="/pedidos/dragon">
+                <FileDown className="size-4" /> Ver en Pedidos (para el Dragon)
+              </Link>
             </Button>
           )}
           {(estado === "aprobada" || esperaAlta) && prospecto && (
-            <>
-              <Button disabled className="bg-hud-blue text-white">
-                <FileDown className="size-4" /> Generar pedido para Dragon
-              </Button>
-              <p className="flex items-center text-xs text-hud-warn">Dar de alta el cliente en el Dragon y vincularlo.</p>
-            </>
+            <p className="flex items-center text-xs text-hud-warn">
+              Para pasarla al Dragon: dar de alta el cliente en el Dragon y vincularlo.
+            </p>
           )}
           {esperaAlta && !prospecto && (
-            <>
-              <Button disabled className="bg-hud-blue text-white">
-                <FileDown className="size-4" /> Generar pedido para Dragon
-              </Button>
-              <p className="flex items-center text-xs text-hud-warn">
-                Bloqueado: faltan códigos de productos a desarrollar (ver el bloque de arriba).
-              </p>
-            </>
-          )}
-          {estado === "pedido_generado" && (
-            <Button variant="outline" onClick={abrirPedido} disabled={ocupado}>
-              <FileDown className="size-4" /> Volver a bajar el pedido (CSV)
-            </Button>
+            <p className="flex items-center text-xs text-hud-warn">
+              Para pasarla al Dragon faltan los códigos de los productos a desarrollar (ver el bloque de arriba).
+            </p>
           )}
           {(estado === "aprobada" || esperaAlta || estado === "rechazada") && (
             <Button
@@ -535,38 +486,6 @@ export function AccionesCotizacion({
               }
             >
               <Ban className="size-4" /> Anular
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={dialogo === "pedido"} onOpenChange={(o) => !o && setDialogo(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Pedido para el Dragon · {codigo}</DialogTitle>
-            <DialogDescription>
-              Confirmá la fecha de entrega: es hoy + el plazo de la cotización ({plazoDias} días). Con esa fecha se arman
-              los montajes.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="fecha-pedido">Fecha de entrega</Label>
-            <Input
-              id="fecha-pedido"
-              type="date"
-              value={fechaPedido}
-              min={claveDiaActual()}
-              onChange={(e) => setFechaPedido(e.target.value)}
-              autoFocus
-            />
-            {fechaPedido && <p className="text-xs text-muted-foreground">Entrega: {formatFechaISO(fechaPedido)}</p>}
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setDialogo(null)}>
-              Cancelar
-            </Button>
-            <Button onClick={pedidoDragon} disabled={ocupado || !fechaPedido} className="bg-hud-blue text-white hover:bg-hud-blue/90">
-              <FileDown className="size-4" /> {pendiente ? "Generando…" : "Bajar el pedido (CSV)"}
             </Button>
           </DialogFooter>
         </DialogContent>

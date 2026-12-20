@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { HudRing } from "@/components/hud-ring";
-import { NAV_ITEMS, type ContadoresNav } from "./nav-config";
+import { NAV_ITEMS, itemActivo, type ContadoresNav } from "./nav-config";
 import { SelectorApps } from "@/components/selector-apps";
 import type { DatosSelector } from "@/lib/apps";
 
@@ -37,7 +37,7 @@ export function SidebarNav({
 
       <nav className="flex flex-1 flex-col gap-1 px-3 pt-3">
         {NAV_ITEMS.filter((item) => !item.soloGerente || esGerente).map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const active = itemActivo(pathname)?.href === item.href;
           const Icon = item.icon;
           return (
             <Link

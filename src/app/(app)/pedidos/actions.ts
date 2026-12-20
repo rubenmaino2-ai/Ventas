@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mensajeError } from "@/lib/sesion";
-import { hoyAAAAMMDD, pedidoDragonCsv } from "@/lib/dragon/pedido";
-import { armarArchivosPedido, type PedidoCsv } from "@/lib/pedidos/csv";
+import { pedidoDragonCsv } from "@/lib/dragon/pedido";
+import { armarPedidoRecibido } from "@/lib/pedidos/armar-servidor";
 
 /**
  * Pedidos recibidos. Toda escritura va por funciones de la base
@@ -130,58 +130,9 @@ export async function generarCsv(
   id: string
 ): Promise<Resultado<{ archivos: { nombre: string; contenido: string }[]; observacion: string; cortada: boolean }>> {
   const supabase = await createClient();
-  const { data, error } = await supabase.schema("ventas").rpc("pedido_recibido", { p_id: id });
-  if (error) return { ok: false, error: mensajeError(error) };
-  const p = data as {
-    codigo: string;
-    estado: string;
-    cliente_codigo: string | null;
-    oc_numero: string | null;
-    fecha_entrega: string | null;
-    urgente: boolean;
-    transporte: string | null;
-    observacion: string | null;
-    descuento_pct: number | null;
-    obs_max: number | null;
-    renglones: {
-      orden: number;
-      codigo_nv: string | null;
-      articulo_dragon: string | null;
-      cantidad_nv: number | null;
-      cantidad_prueba: number | null;
-      precio: number | null;
-      observacion: string | null;
-      observacion_auto: string | null;
-    }[];
-  };
-  if (!["controlado", "csv_generado", "ingresado"].includes(p.estado)) {
-    return { ok: false, error: "El CSV se genera recién con el pedido Controlado." };
-  }
-  const pedido: PedidoCsv = {
-    codigo: p.codigo,
-    cliente_codigo: p.cliente_codigo,
-    oc_numero: p.oc_numero,
-    fecha_entrega: p.fecha_entrega,
-    urgente: p.urgente,
-    transporte: p.transporte,
-    observacion: p.observacion,
-    descuento_pct: Number(p.descuento_pct ?? 0),
-    renglones: p.renglones.map((r) => ({
-      orden: r.orden,
-      codigo: r.articulo_dragon ?? r.codigo_nv,
-      cantidad_nv: r.cantidad_nv == null ? null : Number(r.cantidad_nv),
-      cantidad_prueba: r.cantidad_prueba == null ? null : Number(r.cantidad_prueba),
-      precio: r.precio == null ? null : Number(r.precio),
-      observacion: r.observacion,
-      observacion_auto: r.observacion_auto,
-    })),
-  };
-  let armado;
-  try {
-    armado = armarArchivosPedido(pedido, hoyAAAAMMDD(), p.obs_max);
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "No se pudo armar el CSV." };
-  }
+  const r = await armarPedidoRecibido(supabase, id);
+  if (!r.ok) return r;
+  const armado = r.datos!;
   const marcado = await llamar("marcar_csv_pedido_recibido", { p_id: id }, id);
   if (!marcado.ok) return marcado;
   return {

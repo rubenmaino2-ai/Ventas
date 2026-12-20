@@ -6,8 +6,6 @@ import { createClient } from "@/lib/supabase/server";
 import { mensajeError } from "@/lib/sesion";
 import { generarPdfCotizacion, nombreArchivoPdf } from "@/lib/pdf/cotizacion-pdf";
 import { enviarEmail, plantillaCotizacion } from "@/lib/email";
-import { armarPedidoDragon, pedidoDragonCsv } from "@/lib/dragon/pedido";
-import { normalizarDocumento, type DocumentoCotizacion } from "@/lib/cotizaciones";
 import { formatFechaISO, formatPesos } from "@/lib/formato";
 import { linkWhatsapp, textoWhatsapp } from "@/lib/whatsapp";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -219,38 +217,6 @@ export async function cambiarEstado(
   refrescar(id);
   if (error) return { ok: false, error: mensajeError(error) };
   return { ok: true };
-}
-
-/**
- * "Generar pedido para Dragon": pasa a Pedido generado y devuelve el archivo
- * COT-xxxx.csv. La fecha de entrega ("AAAA-MM-DD") se confirma en pantalla
- * (hoy + plazo, editable) y va en la columna 5. El armado vive solo en
- * src/lib/dragon/pedido.ts.
- */
-export async function generarPedidoDragon(
-  id: string,
-  fechaEntrega: string
-): Promise<Resultado<{ nombre: string; contenido: string }>> {
-  const supabase = await createClient();
-  // Primero se valida que el pedido se pueda armar (cliente, renglones sin código, fecha).
-  const previo = await leerDocumento(supabase, id);
-  if (!previo.doc) return { ok: false, error: previo.error ?? "La cotización no existe." };
-  try {
-    armarPedidoDragon(previo.doc, fechaEntrega);
-  } catch (e) {
-    return { ok: false, error: (e as Error).message };
-  }
-
-  const { data, error } = await supabase
-    .schema("ventas")
-    .rpc("marcar_pedido_generado", { p_id: id, p_fecha_entrega: fechaEntrega });
-  refrescar(id);
-  if (error) return { ok: false, error: mensajeError(error) };
-  const doc = normalizarDocumento(data as DocumentoCotizacion);
-  return {
-    ok: true,
-    datos: { nombre: `${doc.codigo}.csv`, contenido: pedidoDragonCsv(armarPedidoDragon(doc, fechaEntrega)) },
-  };
 }
 
 // ---------------------------------------------------------------------
