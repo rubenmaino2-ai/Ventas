@@ -497,14 +497,16 @@ function PreciosAnteriores({
       </Button>
     ) : null;
 
-  const fila = (x: PrecioAnterior, etiqueta: string) => (
+  // Las facturas ya traen el descuento del cliente: usarlas como precio del
+  // renglón descontaría dos veces (el CSV manda el % aparte). Solo referencia.
+  const fila = (x: PrecioAnterior, etiqueta: string, conUsar = true) => (
     <tr key={etiqueta} className="border-t border-hud-line/40">
       <td className="py-0.5 pr-3">{formatFechaISO(x.fecha)}</td>
       <td className="py-0.5 pr-3 font-mono">{etiqueta}</td>
       <td className="py-0.5 pr-3 text-right">{formatNumero(x.cantidad)} u.</td>
       <td className="py-0.5 pr-3 text-right font-semibold">{formatPesos(x.precio_neto)}</td>
       <td className="py-0.5 pr-3 text-right text-muted-foreground">{formatPesos(x.precio_final)} c/IVA</td>
-      <td className="py-0.5">{usar(x.precio_neto)}</td>
+      <td className="py-0.5">{conUsar ? usar(x.precio_neto) : null}</td>
     </tr>
   );
 
@@ -527,10 +529,10 @@ function PreciosAnteriores({
       ) : (
         <div className="space-y-1.5">
           <div>
-            <p className="text-mono-label text-[10px] text-muted-foreground">Últimas compras (facturas del Dragon, con su descuento)</p>
+            <p className="text-mono-label text-[10px] text-muted-foreground">Últimas compras (facturas del Dragon, ya descontadas: solo referencia)</p>
             {datos.facturas?.length ? (
               <table>
-                <tbody>{datos.facturas.map((f) => fila(f, f.comprobante ?? ""))}</tbody>
+                <tbody>{datos.facturas.map((f) => fila(f, f.comprobante ?? "", false))}</tbody>
               </table>
             ) : (
               <p className="text-muted-foreground">Este cliente nunca compró este código.</p>
