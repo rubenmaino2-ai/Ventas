@@ -171,8 +171,9 @@ que estar en *Exposed schemas* de la Data API de Supabase.
   se cotiza como renglón `a_desarrollar` y el código se crea recién al aprobar.
 - Renglón: "Basado en" opcional (`id_producto_base`/`codigo_base`, precarga
   con `ficha_producto`), carrera, largo, fuerza, terminal cárter / vástago
-  (`id_terminal_*` + código), `observaciones_tecnicas` (van a Producción, no
-  al PDF) y `cambios` (lo calcula la base contra el código base). Descripción
+  (`id_terminal_*` + código), `observaciones_tecnicas` (van a Producción y,
+  desde el 28/12/2026, al PDF: `observacionesPdf`; las enviadas antes no las
+  muestran, les falta `congelado.observaciones_en_pdf`) y `cambios` (lo calcula la base contra el código base). Descripción
   automática (`descripcionDesarrollo`) editable ("Rearmar descripción").
   Editor: `cotizaciones/renglon-desarrollo.tsx`.
 - `buscar_por_medidas` (usa `produccion.buscar_productos`, carrera y largo
@@ -797,4 +798,5 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261224000010 · Para el Dragon: un archivo por base con pedidos y cotizaciones, historial de archivos (aplicada 19/12/2026)
 - [x] 20261225000010 · Pedidos recibidos: precio de la lista del cliente cuando el pedido no lo trae (aplicada 20/12/2026)
 - [x] 20261226000010 · "Ver precios": cómo le cobramos (lista + descuento o precio especial) y % contra la lista (aplicada 20/12/2026)
+- [x] 20261228000010 · Observaciones de los renglones en el PDF: marca `observaciones_en_pdf` en la copia congelada (aplicada 28/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

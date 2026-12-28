@@ -121,6 +121,21 @@ export const NOMBRE_CAMBIO: Record<string, string> = {
   terminal_vastago: "terminal vástago",
 };
 
+/**
+ * Observaciones del renglón para el PDF. Vacío si la descripción ya las dice
+ * (sin mirar mayúsculas ni espacios) o si la cotización se envió antes de que
+ * salieran en el PDF: esa tiene que verse igual que cuando se mandó.
+ */
+export function observacionesPdf(
+  doc: Pick<DocumentoCotizacion, "congelada" | "observaciones_en_pdf">,
+  r: Pick<RenglonDocumento, "descripcion" | "observaciones_tecnicas">
+) {
+  if (doc.congelada && !doc.observaciones_en_pdf) return "";
+  const obs = r.observaciones_tecnicas?.trim() ?? "";
+  const plano = (t: string) => t.toLocaleLowerCase("es").replace(/\s+/g, " ").trim();
+  return plano(r.descripcion).includes(plano(obs)) ? "" : obs;
+}
+
 /** Columna Código del PDF / pantalla. */
 export function codigoMostrado(r: Pick<RenglonDocumento, "codigo_nv" | "a_desarrollar" | "codigo_base">, enCopia = false) {
   if (r.codigo_nv && !(enCopia && r.a_desarrollar)) return r.codigo_nv;
@@ -195,6 +210,8 @@ export type DocumentoCotizacion = {
   estado: EstadoCotizacion;
   congelada: boolean;
   congelado_en?: string;
+  /** La copia se congeló con las observaciones de los renglones a la vista (las viejas no lo traen). */
+  observaciones_en_pdf?: boolean;
   /** Fechas de calendario, "AAAA-MM-DD". */
   fecha: string;
   validez_dias: number;
