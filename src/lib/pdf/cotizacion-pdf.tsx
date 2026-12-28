@@ -6,6 +6,7 @@ import {
   caracteristicasTexto,
   codigoMostrado,
   etiquetaCondicion,
+  observacionesPdf,
   precioMostrado,
   type DocumentoCotizacion,
 } from "@/lib/cotizaciones";
@@ -304,6 +305,7 @@ export function CotizacionPDF({
             const cambios = r.a_desarrollar && r.codigo_base && r.cambios?.length
               ? `Cambia respecto de ${r.codigo_base}: ${r.cambios.map((c) => NOMBRE_CAMBIO[c] ?? c).join(", ")}`
               : "";
+            const observaciones = observacionesPdf(doc, r);
             const p = precioMostrado(r, conIva, doc.iva_pct);
             return (
               <View key={r.orden} style={s.fila} wrap={false}>
@@ -314,6 +316,7 @@ export function CotizacionPDF({
                   <Text>{r.descripcion}</Text>
                   {medidas ? <Text style={s.medidas}>{medidas}</Text> : null}
                   {cambios ? <Text style={s.medidas}>{cambios}</Text> : null}
+                  {observaciones ? <Text style={s.medidas}>{observaciones}</Text> : null}
                 </View>
                 <Text style={s.colCantidad}>{formatNumero(r.cantidad)}</Text>
                 <Text style={s.colPrecio}>{formatPesos(p.unitario)}</Text>

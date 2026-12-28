@@ -355,7 +355,7 @@ export function RenglonDesarrollo({
       )}
 
       <div className="space-y-1">
-        <Label className="text-xs">Observaciones técnicas (van a Producción, no al PDF)</Label>
+        <Label className="text-xs">Observaciones (salen en el PDF)</Label>
         <Textarea
           rows={2}
           value={datos.obs_tec}
@@ -367,11 +367,11 @@ export function RenglonDesarrollo({
           <p className="flex items-start gap-1 text-[11px] text-hud-warn">
             <CircleAlert className="mt-px size-3 shrink-0" />
             Falta información: cargá las medidas (carrera, largo, fuerza, terminales), el código en el que se basa o
-            las observaciones técnicas.
+            las observaciones.
           </p>
         ) : (
           conObs && (
-            <p className="text-[11px] text-muted-foreground">Con observaciones técnicas, las medidas no son obligatorias.</p>
+            <p className="text-[11px] text-muted-foreground">Con observaciones, las medidas no son obligatorias.</p>
           )
         )}
       </div>
