@@ -226,18 +226,18 @@ const PED = {
 };
 
 test("observación: PED primero, OC, cambios, urgente con transporte", () => {
-  assert.equal(observacionPedido(PED).texto, "PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas · urgente Cotrab");
+  assert.equal(observacionPedido(PED).texto, "PED-0012 - OC 005776 - 20155G: 1000N plasticas chinas - urgente Cotrab");
   assert.deepEqual(cambiosDe([{ codigo: "20283", observacion: "360N", observacion_auto: null }]), ["20283: 360N"]);
   assert.deepEqual(cambiosDe([{ codigo: "20283", observacion: "360n", observacion_auto: "20283: 360N" }]), ["20283: 360N"]);
 });
 
 test("observación con el máximo del Dragon (50): corta el cambio, saca el transporte", () => {
   const o = observacionPedido(PED, 50);
-  assert.equal(o.texto, "PED-0012 · OC 005776 · 20155G: 1000N plásticas ch…");
-  assert.equal(o.texto.length, 50);
+  assert.equal(o.texto, "PED-0012 - OC 005776 - 20155G: 1000N plasticas...");
+  assert.equal(o.texto.length, 49);
   assert.equal(o.cortada, true);
   const corto = observacionPedido({ ...PED, renglones: [{ ...PED.renglones[0], observacion: null }] }, 50);
-  assert.equal(corto.texto, "PED-0012 · OC 005776 · 20155G: 1000N");
+  assert.equal(corto.texto, "PED-0012 - OC 005776 - 20155G: 1000N");
   assert.equal(corto.cortada, true); // "urgente Cotrab" no entró
   assert.equal(observacionPedido({ ...PED, oc_numero: null, transporte: null, urgente: false, renglones: [] }, 50).cortada, false);
   assert.equal(observacionPedido(PED, 12).texto, "PED-0012");
@@ -253,7 +253,7 @@ test("CSV 50/50: dos archivos con la misma observación", () => {
     cantidad: 1,
     fechaEntrega: "20261230",
     precioUnitario: 65000,
-    observaciones: "PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas · urgente Cotrab",
+    observaciones: "PED-0012 - OC 005776 - 20155G: 1000N plasticas chinas - urgente Cotrab",
     descuentoPct: 0,
   });
 });
@@ -630,4 +630,17 @@ test("PDF: Precios finales con IVA incluido para el que no es RI", () => {
   assert.equal(t("Precios en pesos, más IVA.", { condicion_iva: "responsable_inscripto" }), "Precios en pesos, más IVA.");
   assert.equal(t("Precios más IVA", { congelada: true }), "Precios más IVA", "lo ya enviado no cambia");
   assert.equal(t("Precios más IVA", { congelada: true, precios_finales_en_pdf: true }), "Precios finales con IVA incluido.");
+});
+
+test("CSV del Dragon: solo caracteres comunes y nunca más de 50 en la observación", () => {
+  const p = { ...pedidoInventado("PED-0900", "900001"), oc_numero: "Nº 45–B", transporte: "Expreso Ñandú", urgente: true, observacion: "Ø 8 · “caño” ½ → 100 °C 😀" };
+  p.renglones[0].observacion = "rótulas plásticas… según muestra";
+  for (const max of [null, 50, 30]) {
+    const { archivos, observacion } = armarArchivosPedido(p, "20261230", max);
+    const csv = pedidoDragonCsv(archivos[0].lineas);
+    assert.match(csv, /^[\x20-\x7e\r\n]+$/);
+    assert.equal(csv.split(";")[6], observacion.trim(), "lo que se muestra es lo que va");
+    if (max) assert.ok(observacion.length <= max, observacion);
+    assert.match(csv, /PED-0900/);
+  }
 });

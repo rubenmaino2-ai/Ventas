@@ -1,4 +1,5 @@
 import { exigirClienteDragon } from "../dragon/cliente.ts";
+import { textoDragon } from "../dragon/texto.ts";
 import type { LineaPedidoDragon } from "../dragon/pedido.ts";
 
 /**
@@ -8,7 +9,7 @@ import type { LineaPedidoDragon } from "../dragon/pedido.ts";
  * - una por renglón y por base (NV / PRUEBA según el reparto);
  * - observación única del pedido, repetida en cada línea, con el PED
  *   primero (así el pedido pasa solo a "Ingresado" cuando vuelve del
- *   Dragon): "PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas · urgente Cotrab";
+ *   Dragon): "PED-0012 - OC 005776 - 20155G: 1000N plasticas chinas - urgente Cotrab";
  * - % descuento siempre (0 si no tiene).
  *
  * Archivo puro: lo prueba scripts/probar-pedidos.mjs.
@@ -40,9 +41,9 @@ export type PedidoCsv = {
 
 export type ArchivoCsv = { base: "NV" | "PRUEBA"; nombre: string; lineas: LineaPedidoDragon[] };
 
-const SEP = " · ";
+const SEP = " - ";
 
-const limpio = (t: string | null | undefined) => (t ?? "").replace(/[;\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+const limpio = (t: string | null | undefined) => textoDragon((t ?? "").replace(/[;\r\n]+/g, " ")).replace(/\s+/g, " ").trim();
 
 /** Cambios de los renglones: el texto automático y lo escrito a mano, sin repetir. */
 export function cambiosDe(renglones: RenglonCsv[]): string[] {
@@ -66,7 +67,7 @@ export function cambiosDe(renglones: RenglonCsv[]): string[] {
 /**
  * Observación del pedido. Con `max` (largo que acepta el Dragon: 50, en
  * configuracion.dragon_obs_max) se priorizan PED, OC y cambios: si no
- * entran se cortan con "…"; observación general y transporte se sacan.
+ * entran se cortan con "..."; observación general y transporte se sacan.
  * `cortada` = no entró todo (la pantalla avisa).
  */
 export function observacionPedido(p: PedidoCsv, max: number | null = null): { texto: string; cortada: boolean } {
@@ -85,7 +86,7 @@ export function observacionPedido(p: PedidoCsv, max: number | null = null): { te
   if (!max || todo.length <= max) return { texto: todo, cortada: false };
 
   // No entra (el Dragon acepta 50): se recorre en orden de prioridad. Lo que
-  // entra entero va; PED, OC y cambios que no entran se cortan con "…" para
+  // entra entero va; PED, OC y cambios que no entran se cortan con "..." para
   // que quede lo que se pueda; lo de menor prioridad que no entra se saca.
   let texto = "";
   for (const parte of partes) {
@@ -94,7 +95,7 @@ export function observacionPedido(p: PedidoCsv, max: number | null = null): { te
     if (parte.texto.length <= lugar) {
       texto += sep + parte.texto;
     } else if (parte.orden <= 2 && lugar >= 6) {
-      texto += sep + parte.texto.slice(0, lugar - 1).trimEnd() + "…";
+      texto += sep + parte.texto.slice(0, lugar - 3).trimEnd() + "...";
     } else if (!texto) {
       texto = parte.texto.slice(0, max);
     }

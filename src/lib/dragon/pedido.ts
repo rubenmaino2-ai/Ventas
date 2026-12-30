@@ -1,5 +1,6 @@
 import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "../cotizaciones.ts";
 import { esCodigoDragon, mensajeNoEsDelDragon } from "./cliente.ts";
+import { textoDragon } from "./texto.ts";
 
 /**
  * PEDIDO PARA EL DRAGONFISH — único lugar donde se arma.
@@ -16,6 +17,8 @@ import { esCodigoDragon, mensajeNoEsDelDragon } from "./cliente.ts";
  *   y pedidos recibidos van en un mismo archivo ("Para el Dragon") y cada
  *   uno sale como pedido aparte. La base (NV / PRUEBA) es la que está
  *   abierta al importar; importar dos veces el mismo archivo duplica.
+ * - Solo caracteres comunes, sin acentos ni "·" (ver ./texto.ts): si no, el
+ *   Dragon rechaza el archivo entero sin avisar.
  * - Columnas, en este orden exacto:
  *   1. Fecha del pedido, AAAAMMDD (hoy)
  *   2. Código de cliente del Dragon (solo números: ver ./cliente.ts)
@@ -126,7 +129,7 @@ export function armarPedidoDragon(
 
 /** Archivo para importar en el Dragon (diseño 00PEDIDO). */
 export function pedidoDragonCsv(lineas: LineaPedidoDragon[]): string {
-  const limpiar = (t: string) => t.replace(/[;\r\n]/g, " ").trim();
+  const limpiar = (t: string) => textoDragon(t.replace(/[;\r\n]/g, " ")).trim();
   return lineas
     .map((l) =>
       [

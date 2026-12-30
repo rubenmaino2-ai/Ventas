@@ -670,11 +670,11 @@ funciones de la base. Nada sale al Dragon sin "Controlado".
   `ventas.clientes_ventas_config` (NV por defecto / PRUEBA / 50/50),
   cambiable en el pedido ("Usar siempre … con este cliente"); 50/50 parte
   cada renglón (impar → amarillo, se elige a mano). Observación única con
-  el PED primero: `PED-0012 · OC 005776 · 20155G: 1000N plásticas chinas ·
+  el PED primero: `PED-0012 - OC 005776 - 20155G: 1000N plasticas chinas -
   urgente Cotrab`. **El Dragon acepta 50 caracteres**
   (`configuracion.dragon_obs_max`, migración `20261220000011`): si no entra,
-  PED, OC y cambios se cortan con "…" ("PED-0012 · OC 005776 · 20155G:
-  1000N plásticas ch…"), observación general y transporte se sacan, y la
+  PED, OC y cambios se cortan con "..." ("PED-0012 - OC 005776 - 20155G:
+  1000N plasticas..."), observación general y transporte se sacan, y la
   pantalla avisa cómo quedó. % descuento siempre (el de la
   ficha, editable). Precio el del pedido. Entrega: la de la OC, si no hoy +
   plazo de Configuración.
@@ -755,7 +755,11 @@ lleva cada línea) + `pedidoDragonCsv(lineas)` (formato del archivo). Cuando
 se pase a la API REST del Dragon, se reemplaza solo `pedidoDragonCsv`.
 Formato 00PEDIDO: `;`, sin encabezado, CRLF, columnas fecha AAAAMMDD;
 cliente; código NV; cantidad; entrega AAAAMMDD; precio con PUNTO; COT-xxxx;
-% descuento con punto (siempre, aunque sea 0). Solo con la cotización
+% descuento con punto (siempre, aunque sea 0). **Solo caracteres comunes
+(ASCII)**: `textoDragon` (`src/lib/dragon/texto.ts`) saca acentos y símbolos;
+con un "·" el Dragon rechazaba el archivo entero sin avisar (30/12/2026).
+Ojo: el Dragon borra el archivo de la carpeta y lo mueve a otra tanto si
+entró como si no. Solo con la cotización
 Aprobada; pasa a Pedido generado (se puede volver a bajar).
 
 **El Dragon arma UN pedido por cada combinación cliente + observación**
