@@ -77,7 +77,7 @@ export async function generarArchivoDragon(seleccion: {
       errores.push(`${doc.codigo}: ${(e as Error).message}`);
     }
   }
-  if (errores.length) return { ok: false, error: errores.join(" ") };
+  if (errores.length) return { ok: false, error: `No se generó ningún archivo. ${errores.map((e) => e.replace(/\.?$/, ".")).join(" ")}` };
 
   const sello = `${hoy}-${horaAR()}`;
   const archivos: (ArchivoGenerado & { pedidos: string[]; cotizaciones: string[] })[] = [];

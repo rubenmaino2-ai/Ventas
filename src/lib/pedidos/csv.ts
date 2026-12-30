@@ -1,3 +1,4 @@
+import { exigirClienteDragon } from "../dragon/cliente.ts";
 import type { LineaPedidoDragon } from "../dragon/pedido.ts";
 
 /**
@@ -26,6 +27,8 @@ export type RenglonCsv = {
 export type PedidoCsv = {
   codigo: string; // PED-0012
   cliente_codigo: string | null;
+  /** Solo para el mensaje si el cliente no está en el Dragon. */
+  cliente_razon_social?: string | null;
   oc_numero: string | null;
   fecha_entrega: string | null; // AAAA-MM-DD
   urgente: boolean;
@@ -112,6 +115,7 @@ export function armarArchivosPedido(p: PedidoCsv, hoy: string, max: number | nul
   cortada: boolean;
 } {
   if (!p.cliente_codigo) throw new Error("Falta el cliente del Dragon.");
+  exigirClienteDragon(p.cliente_codigo, p.cliente_razon_social);
   if (!p.fecha_entrega || !/^\d{4}-\d{2}-\d{2}/.test(p.fecha_entrega)) throw new Error("Falta la fecha de entrega.");
   const sinCodigo = p.renglones.filter((r) => !r.codigo);
   if (sinCodigo.length) throw new Error(`Falta el código en el renglón ${sinCodigo.map((r) => r.orden).join(", ")}.`);

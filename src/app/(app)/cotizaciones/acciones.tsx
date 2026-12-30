@@ -50,6 +50,8 @@ import {
   type Resultado,
 } from "./actions";
 import { base64ABytes, comparteArchivos } from "@/lib/compartir";
+import { esCodigoDragon } from "@/lib/dragon/cliente";
+import { AvisoProspectoDragon, OpcionCliente, type ClienteBuscado } from "./cliente-dragon";
 
 /**
  * Botones de una cotización: PDF, mail, WhatsApp, respuesta del cliente,
@@ -60,7 +62,7 @@ import { base64ABytes, comparteArchivos } from "@/lib/compartir";
 /** PDF listo para compartir con el menú del sistema (Web Share API). */
 type Compartible = { archivo: File; texto: string };
 
-type ClienteDragon = { id_cliente: string; codigo: string; razon_social: string; ciudad: string | null; cuit?: string | null; motivo?: string };
+type ClienteDragon = ClienteBuscado & { cuit?: string | null; motivo?: string };
 
 export function AccionesCotizacion({
   id,
@@ -539,12 +541,7 @@ export function AccionesCotizacion({
                 placeholder="Código del Dragon o razón social…"
                 buscar={buscarClientes}
                 clave={(c) => c.id_cliente}
-                render={(c) => (
-                  <span>
-                    <span className="font-mono text-hud-cyan">{c.codigo}</span> {c.razon_social}
-                    {c.ciudad && <span className="text-muted-foreground"> · {c.ciudad}</span>}
-                  </span>
-                )}
+                render={(c) => <OpcionCliente cliente={c} />}
                 onElegir={setElegido}
               />
             </div>
@@ -553,13 +550,14 @@ export function AccionesCotizacion({
                 Elegido: <span className="font-mono text-hud-cyan">{elegido.codigo}</span> {elegido.razon_social}
               </p>
             )}
+            {elegido && <AvisoProspectoDragon idCliente={elegido.id_cliente} codigo={elegido.codigo} onUsar={setElegido} />}
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDialogo(null)}>
               Cancelar
             </Button>
             <Button
-              disabled={ocupado || !elegido}
+              disabled={ocupado || !elegido || !esCodigoDragon(elegido.codigo)}
               onClick={() =>
                 elegido &&
                 correr(() => vincularProspecto(id, elegido.id_cliente), undefined, () => setDialogo(null))

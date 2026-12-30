@@ -127,7 +127,7 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
         cotizaciones: cotizaciones.map((c) => ({ id: c.id, fecha: fechas[c.id] })),
       });
       if (!r.ok) {
-        toast.error(r.error);
+        toast.error(r.error, { duration: 15000 });
         return;
       }
       for (const a of r.datos.archivos) bajar(a.nombre, a.contenido);

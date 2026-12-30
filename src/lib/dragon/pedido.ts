@@ -1,4 +1,5 @@
-import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "@/lib/cotizaciones";
+import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "../cotizaciones.ts";
+import { esCodigoDragon, mensajeNoEsDelDragon } from "./cliente.ts";
 
 /**
  * PEDIDO PARA EL DRAGONFISH — único lugar donde se arma.
@@ -17,7 +18,7 @@ import { codigoMostrado, finalDesdeNeto, type DocumentoCotizacion } from "@/lib/
  *   abierta al importar; importar dos veces el mismo archivo duplica.
  * - Columnas, en este orden exacto:
  *   1. Fecha del pedido, AAAAMMDD (hoy)
- *   2. Código de cliente del Dragon
+ *   2. Código de cliente del Dragon (solo números: ver ./cliente.ts)
  *   3. Código NV del artículo
  *   4. Cantidad
  *   5. Fecha de entrega, AAAAMMDD. La cotización ya no la lleva (solo el
@@ -90,6 +91,10 @@ export function armarPedidoDragon(
   hoy: string = hoyAAAAMMDD()
 ): LineaPedidoDragon[] {
   if (doc.falta_cliente || !doc.cliente?.codigo) throw new Error(FALTA_CLIENTE_DRAGON);
+  if (!esCodigoDragon(doc.cliente.codigo)) {
+    // Una cotización aprobada no se edita: el cliente se cambia con "Corregir".
+    throw new Error(`${mensajeNoEsDelDragon(doc.cliente.codigo, doc.cliente.razon_social)} (con "Corregir" en la cotización).`);
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaEntrega ?? "")) throw new Error("Falta la fecha de entrega del pedido.");
   if (!doc.renglones.length) throw new Error("La cotización no tiene renglones.");
 

@@ -13,8 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { VistaOriginal } from "@/lib/pedidos/original";
+import { esCodigoDragon } from "@/lib/dragon/cliente";
 import { Buscador } from "../../cotizaciones/buscador";
+import { AvisoProspectoDragon, MarcaProspecto, OpcionCliente, type ClienteBuscado } from "../../cotizaciones/cliente-dragon";
 import {
+  cambiarClientePedido,
   cargarAMano,
   controlarPedido,
   descartarPedido,
@@ -29,8 +32,6 @@ import { Semaforo } from "../estado";
 import { OriginalVista } from "./original-vista";
 import { Motivos, Renglones } from "./renglones";
 import type { InsumoTerminal, PedidoRecibido } from "./tipos";
-
-type ClienteBusqueda = { id_cliente: string; codigo: string; razon_social: string; ciudad: string | null };
 
 const EDITABLES = ["para_controlar", "controlado"];
 
@@ -62,6 +63,8 @@ export function ControlPedido({
   const [leyendo, setLeyendo] = useState(pedido.estado === "leyendo");
   const [descartando, setDescartando] = useState(false);
   const [motivo, setMotivo] = useState("");
+  const [cambiandoCliente, setCambiandoCliente] = useState(false);
+  const [clienteNuevo, setClienteNuevo] = useState<ClienteBuscado | null>(null);
   const id = pedido.id_pedido_recibido;
   const editable = EDITABLES.includes(pedido.estado);
 
@@ -127,7 +130,29 @@ export function ControlPedido({
   async function buscarClientes(texto: string) {
     const { data, error } = await supabase.schema("ventas").rpc("buscar_clientes", { p_texto: texto, p_limite: 15 });
     if (error) toast.error(error.message);
-    return (data ?? []) as ClienteBusqueda[];
+    return (data ?? []) as ClienteBuscado[];
+  }
+
+  const elegirCliente = (o: ClienteBuscado) =>
+    void ejecutar(() => guardarPedido(id, { id_cliente: o.id_cliente }), `Cliente: ${o.razon_social}.`);
+
+  /** Con el CSV ya generado: el pedido vuelve a Controlado (o a Para controlar si quedó algo para revisar). */
+  async function cambiarCliente() {
+    if (!clienteNuevo) return;
+    const nuevo = clienteNuevo;
+    const ok = await ejecutar(async () => {
+      const r = await cambiarClientePedido(id, nuevo.id_cliente);
+      if (r.ok) {
+        const d = r.datos as { estado: string; motivo: string | null };
+        if (d.estado === "controlado") toast.success(`Ahora es de ${nuevo.razon_social}. Generá el archivo de nuevo desde Para el Dragon.`, { duration: 10000 });
+        else toast.warning(`Ahora es de ${nuevo.razon_social}, pero ${d.motivo}: revisalo y marcalo Controlado.`, { duration: 10000 });
+      }
+      return r;
+    });
+    if (ok) {
+      setCambiandoCliente(false);
+      setClienteNuevo(null);
+    }
   }
 
   async function csv() {
@@ -277,6 +302,7 @@ export function ControlPedido({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold">
                   <span className="font-mono text-xs text-muted-foreground">{pedido.cliente_codigo}</span> {pedido.cliente_razon_social}
+                  <MarcaProspecto codigo={pedido.cliente_codigo} />
                 </span>
                 {pedido.cliente_confirmado_por ? (
                   <span className="text-xs text-emerald-400">Confirmado</span>
@@ -291,10 +317,26 @@ export function ControlPedido({
             ) : (
               <p className="text-sm text-red-400">Sin cliente: elegilo.</p>
             )}
+            {pedido.id_cliente && (editable || pedido.estado === "csv_generado") && (
+              <AvisoProspectoDragon
+                idCliente={pedido.id_cliente}
+                codigo={pedido.cliente_codigo}
+                onUsar={
+                  editable
+                    ? elegirCliente
+                    : (o) => {
+                        setClienteNuevo(o);
+                        setCambiandoCliente(true);
+                      }
+                }
+              />
+            )}
             {editable && pedido.cliente_sugerencias?.length > 0 && !pedido.cliente_confirmado_por && (
               <div className="flex flex-wrap gap-1.5">
                 {pedido.cliente_sugerencias
                   .filter((s) => s.id_cliente !== pedido.id_cliente)
+                  // Los del Dragon primero (sort estable: dentro de cada grupo queda el puntaje).
+                  .sort((a, b) => Number(esCodigoDragon(b.codigo)) - Number(esCodigoDragon(a.codigo)))
                   .map((s) => (
                     <Button
                       key={s.id_cliente}
@@ -303,24 +345,67 @@ export function ControlPedido({
                       title={s.motivo}
                       onClick={() => ejecutar(() => guardarPedido(id, { id_cliente: s.id_cliente }), `Cliente: ${s.razon_social}.`)}
                     >
-                      {s.codigo} {s.razon_social} <span className="text-muted-foreground">· {s.motivo}</span>
+                      {s.codigo} {s.razon_social}
+                      <MarcaProspecto codigo={s.codigo} /> <span className="text-muted-foreground">· {s.motivo}</span>
                     </Button>
                   ))}
               </div>
             )}
             {editable && (
-              <Buscador<ClienteBusqueda>
+              <Buscador<ClienteBuscado>
                 placeholder="Buscar otro cliente del Dragon (nombre o código)"
                 buscar={buscarClientes}
                 clave={(o) => o.id_cliente}
-                render={(o) => (
-                  <span>
-                    <span className="font-mono text-xs">{o.codigo}</span> {o.razon_social}
-                    {o.ciudad && <span className="text-muted-foreground"> · {o.ciudad}</span>}
-                  </span>
-                )}
-                onElegir={(o) => ejecutar(() => guardarPedido(id, { id_cliente: o.id_cliente }), `Cliente: ${o.razon_social}.`)}
+                render={(o) => <OpcionCliente cliente={o} />}
+                onElegir={elegirCliente}
               />
+            )}
+            {pedido.estado === "csv_generado" && !cambiandoCliente && (
+              <Button size="xs" variant="outline" onClick={() => setCambiandoCliente(true)} disabled={ocupado}>
+                Cambiar cliente
+              </Button>
+            )}
+            {pedido.estado === "csv_generado" && cambiandoCliente && (
+              <div className="space-y-2 rounded-md border border-hud-warn/50 bg-hud-warn/10 p-3 text-sm">
+                <p className="text-hud-warn">
+                  Este pedido ya salió en un archivo. Si ese archivo se importó en el Dragon, el pedido viejo hay que anularlo allá:
+                  acá se genera uno nuevo, a nombre del cliente que elijas y con su descuento, su lista de precios y su base.
+                </p>
+                {clienteNuevo ? (
+                  <>
+                    <p>
+                      Pasa a <span className="font-mono text-hud-cyan">{clienteNuevo.codigo}</span>{" "}
+                      <span className="font-semibold">{clienteNuevo.razon_social}</span>
+                      <MarcaProspecto codigo={clienteNuevo.codigo} />
+                    </p>
+                    <AvisoProspectoDragon idCliente={clienteNuevo.id_cliente} codigo={clienteNuevo.codigo} onUsar={setClienteNuevo} />
+                  </>
+                ) : (
+                  <Buscador<ClienteBuscado>
+                    placeholder="Cliente del Dragon (nombre o código)"
+                    autoFocus
+                    buscar={buscarClientes}
+                    clave={(o) => o.id_cliente}
+                    render={(o) => <OpcionCliente cliente={o} />}
+                    onElegir={setClienteNuevo}
+                  />
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={cambiarCliente} disabled={ocupado || !clienteNuevo || !esCodigoDragon(clienteNuevo.codigo)}>
+                    Cambiar cliente
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setCambiandoCliente(false);
+                      setClienteNuevo(null);
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
             )}
             {textoPistas.length > 0 && (
               <p className="text-xs text-muted-foreground">Lo que dice el material: {textoPistas.join(" · ")}</p>

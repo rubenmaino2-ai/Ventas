@@ -10,6 +10,7 @@ import {
   codigoMostrado,
   etiquetaCondicion,
   precioMostrado,
+  textoPreciosPdf,
   type CondicionIva,
 } from "@/lib/cotizaciones";
 import { leerConfiguracion, leerDocumento, textosPrecios } from "../datos";
@@ -409,7 +410,7 @@ export default async function CotizacionPage({ params }: { params: Promise<{ id:
             <dt className="text-muted-foreground">Forma de pago</dt>
             <dd>{doc.forma_pago}</dd>
             <dt className="text-muted-foreground">Precios</dt>
-            <dd>{doc.texto_precios}</dd>
+            <dd>{textoPreciosPdf(doc)}</dd>
             {doc.observaciones && (
               <>
                 <dt className="text-muted-foreground">Observaciones</dt>

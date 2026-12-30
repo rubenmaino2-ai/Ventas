@@ -8,6 +8,7 @@ import {
   etiquetaCondicion,
   observacionesPdf,
   precioMostrado,
+  textoPreciosPdf,
   type DocumentoCotizacion,
 } from "@/lib/cotizaciones";
 import { formatFechaISO, formatNumero, formatPesos, formatPorcentaje } from "@/lib/formato";
@@ -330,7 +331,7 @@ export function CotizacionPDF({
         <View style={s.pie} wrap={false}>
           <View style={s.condiciones}>
             <Text style={s.etiqueta}>Condiciones</Text>
-            <Condicion clave="Precios" valor={doc.texto_precios} />
+            <Condicion clave="Precios" valor={textoPreciosPdf(doc)} />
             <Condicion
               clave="Validez"
               valor={`${doc.validez_dias} días (hasta el ${formatFechaISO(doc.valida_hasta)})`}

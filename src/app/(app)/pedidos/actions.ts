@@ -79,6 +79,15 @@ export async function guardarPedido(id: string, cambios: Record<string, unknown>
   return llamar("guardar_pedido_recibido", { p_id: id, p: cambios }, id);
 }
 
+/**
+ * Cambia el cliente de un pedido con el CSV ya generado (todavía no ingresado
+ * en el Dragon). Vuelve a Controlado para generar el archivo de nuevo, o a
+ * "Para controlar" (con el motivo) si con el cliente nuevo quedó algo para revisar.
+ */
+export async function cambiarClientePedido(id: string, idCliente: string) {
+  return llamar("cambiar_cliente_pedido_recibido", { p_id: id, p_id_cliente: idCliente }, id);
+}
+
 /** Renglón nuevo (sin id_renglon) o cambio de uno existente. */
 export async function guardarRenglon(id: string, cambios: Record<string, unknown>) {
   return llamar("guardar_renglon_recibido", { p_id: id, p: cambios }, id);

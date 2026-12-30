@@ -21,6 +21,7 @@ export async function armarPedidoRecibido(
     codigo: string;
     estado: string;
     cliente_codigo: string | null;
+    cliente_razon_social: string | null;
     oc_numero: string | null;
     fecha_entrega: string | null;
     urgente: boolean;
@@ -45,6 +46,7 @@ export async function armarPedidoRecibido(
   const pedido: PedidoCsv = {
     codigo: p.codigo,
     cliente_codigo: p.cliente_codigo,
+    cliente_razon_social: p.cliente_razon_social,
     oc_numero: p.oc_numero,
     fecha_entrega: p.fecha_entrega,
     urgente: p.urgente,

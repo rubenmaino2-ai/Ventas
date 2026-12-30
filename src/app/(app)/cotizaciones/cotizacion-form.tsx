@@ -13,6 +13,7 @@ import { formatFechaISO, formatNumero, formatPesos, leerNumero, redondear2, suma
 import { ProspectoForm, type Prospecto } from "./prospecto-form";
 import {
   CONDICIONES_IVA,
+  avisoPrecioLista,
   NOMBRE_CAMBIO,
   descripcionDesarrollo,
   etiquetaCondicion,
@@ -20,11 +21,14 @@ import {
   netoDesdeFinal,
   preciosConIva,
   terminalesTexto,
+  textoPreciosPdf,
   type CondicionIva,
+  type PrecioDeLista,
 } from "@/lib/cotizaciones";
 import { TOPES_FICHA_DEFECTO, type TopesFicha } from "@/lib/ficha/calculo";
 import { datosParaDibujo, type FilaCatalogo } from "@/lib/fichas";
 import { Buscador } from "./buscador";
+import { AvisoProspectoDragon, OpcionCliente, type ClienteBuscado } from "./cliente-dragon";
 import { AccionesCotizacion } from "./acciones";
 import { guardarCotizacion, type CotizacionPayload } from "./actions";
 import {
@@ -98,7 +102,7 @@ type Producto = {
   terminal_vastago: string | null;
   en_desarrollo: string | null;
 };
-type Cliente = { id_cliente: string; codigo: string; razon_social: string; ciudad: string | null };
+type Cliente = ClienteBuscado;
 type ProspectoBusqueda = Prospecto & { cliente_convertido_nombre: string | null };
 type Contacto = { id_contacto: string; nombre: string; email: string | null; telefono: string | null };
 type UltimoPrecio = {
@@ -218,6 +222,8 @@ export function CotizacionForm({
   const [contactos, setContactos] = useState<Contacto[]>([]);
   const [ultimos, setUltimos] = useState<Record<string, UltimoPrecio>>({});
   const [lista, setLista] = useState<Record<string, PrecioLista>>({});
+  // Precio de cada código en todas las listas: para avisar si se carga uno con o sin IVA al revés.
+  const [enListas, setEnListas] = useState<Record<string, PrecioDeLista[]>>({});
   const [infoCond, setInfoCond] = useState<InfoCondicion | null>(null);
   const [sug, setSug] = useState<Sugerencias | null>(null);
   const [terminales, setTerminales] = useState<Terminal[]>([]);
@@ -289,12 +295,14 @@ export function CotizacionForm({
       texto_precios: texto,
       renglones: x.renglones.map((r) => (r.key in precios ? { ...r, precio: precios[r.key] } : r)),
     }));
+    const recalculo = despuesCon
+      ? "Se recalcularon los precios con IVA incluido."
+      : "Se recalcularon los precios sin IVA (el IVA va aparte).";
+    if (filas.length) toast.info(recalculo);
     setAviso(
       filas.length
         ? {
-            titulo: `${motivo ?? "Condición cambiada"}: ${etiquetaCondicion(p.condicion_iva)} → ${etiquetaCondicion(nueva)}. ${
-              despuesCon ? "Los precios ahora llevan el IVA incluido." : "Los precios ahora son sin IVA (el IVA va aparte)."
-            }`,
+            titulo: `${recalculo} ${motivo ?? "Condición cambiada"}: ${etiquetaCondicion(p.condicion_iva)} → ${etiquetaCondicion(nueva)}.`,
             filas,
           }
         : null
@@ -419,11 +427,13 @@ export function CotizacionForm({
       // Sugerencia: el precio de la lista del cliente en los renglones sin
       // precio. Neto o final según la condición de IVA (la regla la pone la
       // situación fiscal, no la lista). Siempre editable.
+      // Se mira una copia: React puede correr este cálculo dos veces y tiene que dar lo mismo.
+      const yaPuestos = new Set(prellenados.current);
       setF((prev) => {
         let cambio = false;
         const renglones = prev.renglones.map((r) => {
           const pl = r.codigo_nv ? mapaL[r.codigo_nv] : undefined;
-          if (!pl || r.precio.trim() !== "" || prellenados.current.has(r.key)) return r;
+          if (!pl || r.precio.trim() !== "" || yaPuestos.has(r.key)) return r;
           prellenados.current.add(r.key);
           cambio = true;
           const v = preciosConIva(prev.condicion_iva) ? Number(pl.precio_final) : Number(pl.precio_neto);
@@ -436,6 +446,28 @@ export function CotizacionForm({
       vigente = false;
     };
   }, [idCliente, codigos, id, supabase, sug?.hay_precios, condListaDe]);
+
+  // El precio de cada código en todas las listas (también para prospectos).
+  useEffect(() => {
+    const faltan = codigos.split("|").filter((x) => x && !(x in enListas));
+    if (!faltan.length) return;
+    let vigente = true;
+    supabase
+      .schema("ventas")
+      .rpc("precios_de_listas", { p_codigos: faltan })
+      .then(({ data }: { data: unknown[] | null }) => {
+        if (!vigente) return;
+        const filas = (data ?? []) as (PrecioDeLista & { codigo_nv: string })[];
+        setEnListas((prev) => {
+          const nuevo = { ...prev };
+          for (const x of faltan) nuevo[x] = filas.filter((y) => y.codigo_nv === x);
+          return nuevo;
+        });
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [codigos, enListas, supabase]);
 
   // Al agregar un artículo, el cursor va al precio del renglón nuevo.
   useEffect(() => {
@@ -776,7 +808,6 @@ export function CotizacionForm({
     });
   }
 
-  const sufijo = conIva ? "IVA incl." : "+ IVA";
   const precioBase = (neto: number, final: number) => (conIva ? final : neto);
 
   return (
@@ -811,6 +842,7 @@ export function CotizacionForm({
 
         {modo === "cliente" &&
           (f.cliente ? (
+            <>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-hud-line-strong bg-black/20 px-3 py-2">
               <p>
                 <span className="font-mono text-sm text-hud-cyan">{f.cliente.codigo}</span>{" "}
@@ -828,6 +860,8 @@ export function CotizacionForm({
                 Cambiar
               </Button>
             </div>
+            <AvisoProspectoDragon idCliente={f.cliente.id} codigo={f.cliente.codigo} onUsar={elegirCliente} />
+            </>
           ) : (
             <>
               <Buscador<Cliente>
@@ -835,12 +869,7 @@ export function CotizacionForm({
                 buscar={buscarClientes}
                 clave={(c) => c.id_cliente}
                 autoFocus={!f.prospecto}
-                render={(c) => (
-                  <span>
-                    <span className="font-mono text-hud-cyan">{c.codigo}</span> {c.razon_social}
-                    {c.ciudad && <span className="text-muted-foreground"> · {c.ciudad}</span>}
-                  </span>
-                )}
+                render={(c) => <OpcionCliente cliente={c} />}
                 onElegir={elegirCliente}
               />
               {f.prospecto && (
@@ -1081,6 +1110,11 @@ export function CotizacionForm({
           <div className="space-y-1">
             <Label htmlFor="texto_precios">Precios</Label>
             <Input id="texto_precios" value={f.texto_precios} onChange={(e) => set("texto_precios", e.target.value)} />
+            {conIva && (
+              <p className="text-xs text-muted-foreground">
+                En el PDF sale: “{textoPreciosPdf({ condicion_iva: f.condicion_iva, texto_precios: f.texto_precios, congelada: false })}”
+              </p>
+            )}
           </div>
         </div>
         <div className="space-y-1">
@@ -1158,7 +1192,7 @@ export function CotizacionForm({
                 <th className="w-32 py-1">Código</th>
                 <th className="py-1">Descripción</th>
                 <th className="w-24 py-1 text-right">Cant.</th>
-                <th className="w-44 py-1 text-right">P. unitario ({sufijo})</th>
+                <th className="w-44 py-1 text-right">{conIva ? "Precio final con IVA" : "Precio sin IVA"}</th>
                 <th className="w-32 py-1 text-right">Subtotal</th>
                 <th className="w-10" />
               </tr>
@@ -1168,6 +1202,10 @@ export function CotizacionForm({
                 const sub = redondear2((leerNumero(r.cantidad) ?? 0) * (leerNumero(r.precio) ?? 0));
                 const ultimo = r.codigo_nv ? ultimos[r.codigo_nv] : undefined;
                 const deLista = r.codigo_nv ? lista[r.codigo_nv] : undefined;
+                const valor = leerNumero(r.precio);
+                const alReves = r.codigo_nv
+                  ? avisoPrecioLista(valor, f.condicion_iva, enListas[r.codigo_nv] ?? [], sug?.lista)
+                  : null;
                 const cambios = r.dev ? cambiosDesarrollo(r.dev) : [];
                 const medidas = [
                   r.carrera ? `Carrera ${formatNumero(r.carrera)} mm` : null,
@@ -1273,8 +1311,27 @@ export function CotizacionForm({
                         placeholder="$ 0,00"
                         value={r.precio}
                         onChange={(e) => cambiarRenglon(r.key, { precio: e.target.value })}
+                        aria-label={conIva ? "Precio final con IVA" : "Precio sin IVA"}
                         className="h-8 text-right"
                       />
+                      {valor !== null && valor > 0 && (
+                        <p className="mt-1 text-right text-[11px] text-muted-foreground tabular-nums">
+                          {conIva
+                            ? `Neto sin IVA: ${formatPesos(netoDesdeFinal(valor, ivaPct))}`
+                            : `Con IVA: ${formatPesos(finalDesdeNeto(valor, ivaPct))}`}
+                        </p>
+                      )}
+                      {alReves && (
+                        <div className="mt-1 space-y-1 rounded-md border border-hud-warn/50 bg-hud-warn/10 p-2 text-xs text-hud-warn">
+                          <p>
+                            Este es el precio {alReves.conIva ? "sin IVA" : "con IVA incluido"} de la lista {alReves.lista}. Para{" "}
+                            {alReves.quien} el {alReves.conIva ? "final con IVA" : "precio sin IVA"} es {formatPesos(alReves.sugerido)}
+                          </p>
+                          <Button size="xs" variant="outline" onClick={() => cambiarRenglon(r.key, { precio: aTexto(alReves.sugerido) })}>
+                            Usar {formatPesos(alReves.sugerido)}
+                          </Button>
+                        </div>
+                      )}
                       {ultimo && (
                         <button
                           type="button"

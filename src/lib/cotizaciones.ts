@@ -110,6 +110,70 @@ export function precioMostrado(r: RenglonDocumento, conIva: boolean, ivaPct: num
   return { unitario, subtotal: r.subtotal_final ?? Math.round(r.cantidad * unitario * 100) / 100 };
 }
 
+/** Precio de un código en una lista del Dragon (ventas.precios_de_listas). */
+export type PrecioDeLista = { lista: string; precio_neto: number; precio_final: number };
+
+/**
+ * Aviso de precio en la base equivocada: al que no es Responsable Inscripto
+ * se le cargó el precio SIN IVA de una lista, o a un Responsable Inscripto el
+ * que ya lleva el IVA. Compara con ±1 peso contra todas las listas. Si el
+ * número también es un precio correcto de alguna lista, no avisa.
+ */
+export function avisoPrecioLista(
+  valor: number | null,
+  condicion: CondicionIva,
+  precios: PrecioDeLista[],
+  listaCliente?: string | null
+): { lista: string; sugerido: number; conIva: boolean; quien: string } | null {
+  if (!valor) return null;
+  const conIva = preciosConIva(condicion);
+  const mal = (p: PrecioDeLista) => Math.abs(valor - Number(conIva ? p.precio_neto : p.precio_final));
+  const bien = (p: PrecioDeLista) => Math.abs(valor - Number(conIva ? p.precio_final : p.precio_neto));
+  // El margen evita que 1 peso justo quede afuera por el redondeo de los decimales.
+  const cerca = (d: number) => d <= 1.000001;
+  if (precios.some((p) => cerca(bien(p)))) return null;
+  const lista = precios
+    .filter((p) => cerca(mal(p)))
+    .sort((a, b) => Number(b.lista === listaCliente) - Number(a.lista === listaCliente) || mal(a) - mal(b))[0];
+  if (!lista) return null;
+  const quien = {
+    responsable_inscripto: "un Responsable Inscripto",
+    monotributista: "un monotributista",
+    consumidor_final: "un consumidor final",
+    exento: "un exento",
+  }[condicion];
+  return { lista: lista.lista, sugerido: Number(conIva ? lista.precio_final : lista.precio_neto), conIva, quien };
+}
+
+export const PRECIOS_FINALES = "Precios finales con IVA incluido";
+
+/**
+ * "Precios" en las Condiciones del PDF. Al que no es Responsable Inscripto
+ * siempre le dice que son finales con IVA incluido, aunque el texto esté
+ * vacío o hable de otra cosa; lo demás que se haya escrito ("Precios en
+ * dólares") va a continuación. Lo enviado antes de esta regla no cambia.
+ */
+export function textoPreciosPdf(
+  doc: Pick<DocumentoCotizacion, "condicion_iva" | "texto_precios" | "congelada" | "precios_finales_en_pdf">
+): string {
+  const texto = doc.texto_precios ?? "";
+  if (!preciosConIva(doc.condicion_iva)) return texto;
+  if (doc.congelada && !doc.precios_finales_en_pdf) return texto;
+  const resto = texto
+    .replace(
+      /(?:\+|\b(?:m[aá]s|con|sin|no incluyen?|incluyen?|no incluidos?)\b)?\s*(?:\bel\s+)?\bI\.?V\.?A\b\.?(?:\s*\(?\d+(?:[.,]\d+)?\s*%\)?)?(?:\s+(?:no\s+)?incluidos?\b)?/gi,
+      ""
+    )
+    .replace(/\s+/g, " ")
+    .replace(/\s+([.,;:])/g, "$1")
+    .replace(/([.,;:])[.,;:]+/g, "$1")
+    .replace(/^[\s.,;:·-]+|[\s.,;:·-]+$/g, "");
+  if (!resto || /^(?:los\s+)?precios(?:\s+finales)?(?:\s+(?:en|son en|expresados en)\s+pesos(?:\s+argentinos)?)?$/i.test(resto)) {
+    return `${PRECIOS_FINALES}.`;
+  }
+  return `${PRECIOS_FINALES}. ${resto}.`;
+}
+
 // ---------------------------------------------------------------------
 // Renglones "A desarrollar"
 // ---------------------------------------------------------------------
@@ -212,6 +276,8 @@ export type DocumentoCotizacion = {
   congelado_en?: string;
   /** La copia se congeló con las observaciones de los renglones a la vista (las viejas no lo traen). */
   observaciones_en_pdf?: boolean;
+  /** Se envió con la regla "Precios finales con IVA incluido" (las viejas no lo traen). */
+  precios_finales_en_pdf?: boolean;
   /** Fechas de calendario, "AAAA-MM-DD". */
   fecha: string;
   validez_dias: number;

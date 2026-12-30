@@ -120,6 +120,42 @@ que estar en *Exposed schemas* de la Data API de Supabase.
 - `configuracion.clientes_no_cotizables` (por defecto `{9}` = NV Resortes):
   no se cotiza a su nombre; el formulario sugiere un prospecto.
 
+## Clientes del Dragon y prospectos "P" (migración `20261230000010`)
+
+- **Un código del Dragon tiene solo números** (`^[0-9]+$`). Los "P…" son
+  prospectos que cargó Gestión en `public.clientes`: no existen en el Dragon.
+  La regla está en un solo lugar de la app, `src/lib/dragon/cliente.ts`
+  (`esCodigoDragon`, `mensajeNoEsDelDragon`), y en su gemela de la base
+  (`ventas._es_codigo_dragon`, `_texto_no_es_del_dragon`, `_exigir_cliente_dragon`):
+  si cambia una, cambiar la otra.
+- La exigen `armarPedidoDragon` y `armarArchivosPedido` (todo CSV pasa por
+  ahí) y, en la base, `marcar_csv_pedido_recibido`, `marcar_pedido_generado`,
+  `controlar_pedido_recibido` y `vincular_prospecto_cliente`. "Para el Dragon"
+  arma todo primero: con un solo cliente "P" no sale ningún archivo y dice cuál es.
+- `buscar_clientes` trae los del Dragon primero y, en los "P", el del Dragon
+  que se le parece (`_cliente_dragon_parecido`: nombre casi igual, o misma
+  ciudad y nombre contenido). Pantallas: `cotizaciones/cliente-dragon.tsx`
+  (`OpcionCliente`, `MarcaProspecto`, `AvisoProspectoDragon`).
+- La identificación automática propone siempre uno del Dragon antes que un
+  "P", nunca precarga un "P" ni lo aprende en `clientes_identificadores`.
+- **Cambiar el cliente con el CSV generado** (`cambiar_cliente_pedido_recibido`):
+  solo si no figura en `produccion.pedidos`. Toma descuento, lista y base del
+  cliente nuevo y vuelve a Controlado, o a Para controlar con el motivo si
+  quedó algo en rojo, sin precio o cambió un código. En una cotización
+  aprobada el cliente se cambia con "Corregir".
+
+## Precio en la base equivocada (migración `20261230000011`)
+
+- Renglón: "Precio final con IVA" + "Neto sin IVA: $ …" (no RI) o "Precio sin
+  IVA" + "Con IVA: $ …" (RI).
+- `avisoPrecioLista` (`@/lib/cotizaciones`): si lo cargado coincide (±1 peso)
+  con el precio de cualquier lista en la otra base, avisa y ofrece "Usar $ …".
+  Los precios de todas las listas salen de `ventas.precios_de_listas(códigos)`.
+- `textoPreciosPdf`: al que no es RI el PDF le dice siempre "Precios finales
+  con IVA incluido", aunque el texto esté vacío. Lo enviado antes no cambia:
+  le falta la marca `congelado.precios_finales_en_pdf` (la pone `registrar_envio`).
+- `ultimos_precios` no ofrece precios de cotizaciones anuladas.
+
 ## Fecha de entrega y terminales
 
 - La cotización (pantalla y PDF) muestra solo el plazo en días. Al generar
@@ -799,4 +835,6 @@ código y mensajes en español, shadcn + Tailwind v4, tema HUD oscuro,
 - [x] 20261225000010 · Pedidos recibidos: precio de la lista del cliente cuando el pedido no lo trae (aplicada 20/12/2026)
 - [x] 20261226000010 · "Ver precios": cómo le cobramos (lista + descuento o precio especial) y % contra la lista (aplicada 20/12/2026)
 - [x] 20261228000010 · Observaciones de los renglones en el PDF: marca `observaciones_en_pdf` en la copia congelada (aplicada 28/12/2026)
+- [x] 20261230000010 · Clientes que no son del Dragon ("P"): no salen en el CSV, búsqueda y sugerencias, cambiar cliente con CSV generado (aplicada 30/12/2026)
+- [x] 20261230000011 · Precio final con IVA: aviso de precio en la base equivocada, texto del PDF (aplicada 30/12/2026)
 - [ ] Pedido por API REST del Dragon (reemplaza el CSV)

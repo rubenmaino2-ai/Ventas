@@ -563,3 +563,71 @@ test("gemini: modelo saturado → prueba el siguiente; todos saturados → mensa
     delete process.env.GEMINI_MODEL;
   }
 });
+
+// ---------------------------------------------------------------------
+// Clientes que no son del Dragon y precios con / sin IVA (datos inventados)
+// ---------------------------------------------------------------------
+import { esCodigoDragon } from "../src/lib/dragon/cliente.ts";
+import { armarPedidoDragon, pedidoDragonCsv } from "../src/lib/dragon/pedido.ts";
+import { avisoPrecioLista, textoPreciosPdf } from "../src/lib/cotizaciones.ts";
+
+const pedidoInventado = (codigo, cliente_codigo, cliente_razon_social = "TALLER EJEMPLO") => ({
+  codigo, cliente_codigo, cliente_razon_social, oc_numero: null, fecha_entrega: "2027-01-20", urgente: false,
+  transporte: null, observacion: null, descuento_pct: 0,
+  renglones: [{ orden: 1, codigo: "16004", cantidad_nv: 2, cantidad_prueba: 0, precio: 10, observacion: null, observacion_auto: null }],
+});
+const cotizacionInventada = (codigo, razon_social = "TALLER EJEMPLO") => ({
+  codigo: "COT-0900", cliente: { id: "x", codigo, razon_social }, condicion_iva: "responsable_inscripto", iva_pct: 21, descuento_pct: 0,
+  renglones: [{ orden: 1, codigo_nv: "16004", a_desarrollar: false, cantidad: 2, precio_unitario: 15.5 }],
+});
+
+test("cliente del Dragon: solo números", () => {
+  for (const c of ["900001", "9", " 118 ".trim(), " 900001 "]) assert.ok(esCodigoDragon(c), c);
+  for (const c of ["P30", "p30", "", null, undefined, "90-1", "900001A", "9 1"]) assert.ok(!esCodigoDragon(c), String(c));
+});
+
+test("CSV: un cliente P corta con el mensaje, uno del Dragon sale igual que siempre", () => {
+  const msg = "el cliente TALLER EJEMPLO (P30) es un prospecto de Gestión, no existe en el Dragon. Elegí el cliente del Dragon";
+  assert.throws(() => armarArchivosPedido(pedidoInventado("PED-0900", "P30"), "20261230"), { message: msg });
+  assert.throws(() => armarPedidoDragon(cotizacionInventada("P30"), "2027-01-20", "20261230"), (e) => e.message.startsWith(msg));
+  assert.equal(
+    pedidoDragonCsv(armarArchivosPedido(pedidoInventado("PED-0900", "900001"), "20261230").archivos[0].lineas),
+    "20261230;900001;16004;2;20270120;10;PED-0900;0\r\n"
+  );
+  assert.equal(
+    pedidoDragonCsv(armarPedidoDragon(cotizacionInventada("900001"), "2027-01-20", "20261230")),
+    "20261230;900001;16004;2;20270120;15.50;COT-0900;0\r\n"
+  );
+});
+
+const LISTAS = [
+  { lista: "GEN", precio_neto: 1000, precio_final: 1210 },
+  { lista: "VAR", precio_neto: 1001.5, precio_final: 1211.82 },
+  { lista: "FINAL", precio_neto: 1500, precio_final: 1815 },
+];
+
+test("aviso de precio: sin IVA a uno que no es RI, con IVA a un RI", () => {
+  assert.deepEqual(avisoPrecioLista(1001.5, "monotributista", LISTAS), { lista: "VAR", sugerido: 1211.82, conIva: true, quien: "un monotributista" });
+  assert.equal(avisoPrecioLista(1001, "consumidor_final", LISTAS).lista, "VAR", "la más cercana");
+  assert.equal(avisoPrecioLista(1001, "consumidor_final", LISTAS, "GEN").lista, "GEN", "gana la lista del cliente");
+  assert.deepEqual(avisoPrecioLista(1815, "responsable_inscripto", LISTAS), { lista: "FINAL", sugerido: 1500, conIva: false, quien: "un Responsable Inscripto" });
+  assert.ok(avisoPrecioLista(999, "exento", LISTAS), "1 peso justo entra");
+  assert.equal(avisoPrecioLista(998.9, "exento", LISTAS), null);
+  assert.equal(avisoPrecioLista(1211.82, "monotributista", LISTAS), null, "ya está bien");
+  assert.equal(avisoPrecioLista(1001.5, "responsable_inscripto", LISTAS), null, "ya está bien");
+  assert.equal(avisoPrecioLista(null, "exento", LISTAS), null);
+  assert.equal(avisoPrecioLista(1210, "monotributista", [...LISTAS, { lista: "X", precio_neto: 1210, precio_final: 1464.1 }]), null,
+    "si también es un precio final correcto no molesta");
+});
+
+test("PDF: Precios finales con IVA incluido para el que no es RI", () => {
+  const t = (texto_precios, extra = {}) => textoPreciosPdf({ condicion_iva: "monotributista", congelada: false, texto_precios, ...extra });
+  for (const x of ["", null, "Precios en pesos, IVA incluido.", "Precios en pesos, más IVA.", "Precios + IVA", "Precios finales con IVA incluido",
+    "Los precios no incluyen IVA.", "Precios en pesos, IVA 21% incluido", "Precios sin I.V.A."]) {
+    assert.equal(t(x), "Precios finales con IVA incluido.", String(x));
+  }
+  assert.equal(t("Precios en dólares más IVA."), "Precios finales con IVA incluido. Precios en dólares.");
+  assert.equal(t("Precios en pesos, más IVA.", { condicion_iva: "responsable_inscripto" }), "Precios en pesos, más IVA.");
+  assert.equal(t("Precios más IVA", { congelada: true }), "Precios más IVA", "lo ya enviado no cambia");
+  assert.equal(t("Precios más IVA", { congelada: true, precios_finales_en_pdf: true }), "Precios finales con IVA incluido.");
+});
