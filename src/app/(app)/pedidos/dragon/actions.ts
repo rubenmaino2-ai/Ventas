@@ -17,7 +17,7 @@ import { leerDocumento } from "../../cotizaciones/datos";
 
 type Resultado<T> = { ok: true; datos: T } | { ok: false; error: string };
 
-export type ArchivoGenerado = { nombre: string; contenido: string; base: "NV" | "PRUEBA"; lineas: number };
+export type ArchivoGenerado = { nombre: string; contenido: string; base: "NV" | "PRUEBA"; lineas: number; codigos: string[] };
 
 /** Hora de Argentina "HHMM" para el nombre del archivo. */
 function horaAR() {
@@ -40,9 +40,9 @@ export async function generarArchivoDragon(seleccion: {
   }
   const supabase = await createClient();
   const hoy = hoyAAAAMMDD();
-  const bases: Record<"NV" | "PRUEBA", { lineas: LineaPedidoDragon[]; pedidos: string[]; cotizaciones: string[] }> = {
-    NV: { lineas: [], pedidos: [], cotizaciones: [] },
-    PRUEBA: { lineas: [], pedidos: [], cotizaciones: [] },
+  const bases: Record<"NV" | "PRUEBA", { lineas: LineaPedidoDragon[]; pedidos: string[]; cotizaciones: string[]; codigos: string[] }> = {
+    NV: { lineas: [], pedidos: [], cotizaciones: [], codigos: [] },
+    PRUEBA: { lineas: [], pedidos: [], cotizaciones: [], codigos: [] },
   };
   const avisos: string[] = [];
   const errores: string[] = [];
@@ -57,6 +57,7 @@ export async function generarArchivoDragon(seleccion: {
     for (const a of r.datos.archivos) {
       bases[a.base].lineas.push(...a.lineas);
       bases[a.base].pedidos.push(id);
+      bases[a.base].codigos.push(r.datos.codigo);
     }
     if (r.datos.cortada) avisos.push(`${r.datos.codigo}: la observación no entra en 50 caracteres, va "${r.datos.observacion}".`);
   }
@@ -73,6 +74,7 @@ export async function generarArchivoDragon(seleccion: {
     try {
       bases.NV.lineas.push(...armarPedidoDragon(doc, c.fecha, hoy));
       bases.NV.cotizaciones.push(c.id);
+      bases.NV.codigos.push(doc.codigo);
     } catch (e) {
       errores.push(`${doc.codigo}: ${(e as Error).message}`);
     }
@@ -91,12 +93,15 @@ export async function generarArchivoDragon(seleccion: {
       lineas: b.lineas.length,
       pedidos: [...new Set(b.pedidos)],
       cotizaciones: b.cotizaciones,
+      codigos: b.codigos,
     });
   }
 
   const { error } = await supabase.schema("ventas").rpc("registrar_archivo_dragon", {
     p: {
-      archivos,
+      archivos: archivos.map(({ base, nombre, contenido, lineas, pedidos, cotizaciones }) => ({
+        base, nombre, contenido, lineas, pedidos, cotizaciones,
+      })),
       pedidos: seleccion.pedidos,
       cotizaciones: seleccion.cotizaciones.map((c) => ({ id: c.id, fecha_entrega: c.fecha })),
     },
@@ -108,7 +113,7 @@ export async function generarArchivoDragon(seleccion: {
   return {
     ok: true,
     datos: {
-      archivos: archivos.map(({ nombre, contenido, base, lineas }) => ({ nombre, contenido, base, lineas })),
+      archivos: archivos.map(({ nombre, contenido, base, lineas, codigos }) => ({ nombre, contenido, base, lineas, codigos })),
       avisos,
     },
   };

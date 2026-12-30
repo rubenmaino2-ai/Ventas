@@ -756,8 +756,10 @@ se pase a la API REST del Dragon, se reemplaza solo `pedidoDragonCsv`.
 Formato 00PEDIDO: `;`, sin encabezado, CRLF, columnas fecha AAAAMMDD;
 cliente; código NV; cantidad; entrega AAAAMMDD; precio con PUNTO; COT-xxxx;
 % descuento con punto (siempre, aunque sea 0). **Solo caracteres comunes
-(ASCII)**: `textoDragon` (`src/lib/dragon/texto.ts`) saca acentos y símbolos;
-con un "·" el Dragon rechazaba el archivo entero sin avisar (30/12/2026).
+(ASCII)**: `textoDragon` (`src/lib/dragon/texto.ts`) saca acentos y símbolos.
+**Un archivo por base, y se bajan por separado** (`pedidos/archivos-por-base.tsx`:
+un botón para NV y otro para PRUEBA, con los pedidos que lleva cada uno). Antes
+se bajaban los dos juntos y el de PRUEBA se perdía o se mezclaba (30/12/2026).
 Ojo: el Dragon borra el archivo de la carpeta y lo mueve a otra tanto si
 entró como si no. Solo con la cotización
 Aprobada; pasa a Pedido generado (se puede volver a bajar).

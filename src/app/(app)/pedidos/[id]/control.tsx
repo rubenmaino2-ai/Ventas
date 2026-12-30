@@ -28,6 +28,7 @@ import {
   volverALeer,
   type Resultado,
 } from "../actions";
+import { ArchivosPorBase, type ArchivoPorBase } from "../archivos-por-base";
 import { Semaforo } from "../estado";
 import { OriginalVista } from "./original-vista";
 import { Motivos, Renglones } from "./renglones";
@@ -36,17 +37,6 @@ import type { InsumoTerminal, PedidoRecibido } from "./tipos";
 const EDITABLES = ["para_controlar", "controlado"];
 
 const campo = "h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm disabled:opacity-60";
-
-function bajarArchivo(nombre: string, contenido: string) {
-  const url = URL.createObjectURL(new Blob([contenido], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = nombre;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 export function ControlPedido({
   pedido,
@@ -63,6 +53,7 @@ export function ControlPedido({
   const [leyendo, setLeyendo] = useState(pedido.estado === "leyendo");
   const [descartando, setDescartando] = useState(false);
   const [motivo, setMotivo] = useState("");
+  const [generados, setGenerados] = useState<ArchivoPorBase[] | null>(null);
   const [cambiandoCliente, setCambiandoCliente] = useState(false);
   const [clienteNuevo, setClienteNuevo] = useState<ClienteBuscado | null>(null);
   const id = pedido.id_pedido_recibido;
@@ -163,9 +154,8 @@ export function ControlPedido({
         toast.error(r.error);
         return;
       }
-      for (const a of r.datos!.archivos) bajarArchivo(a.nombre, a.contenido);
+      setGenerados(r.datos!.archivos);
       if (r.datos!.cortada) toast.warning(`La observación no entraba entera en el Dragon: quedó “${r.datos!.observacion}”.`);
-      else toast.success(r.datos!.archivos.length > 1 ? "Se bajaron los dos archivos (NV y PRUEBA)." : "CSV generado.");
       router.refresh();
     } finally {
       setOcupado(false);
@@ -224,6 +214,7 @@ export function ControlPedido({
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
+      {generados && <ArchivosPorBase archivos={generados} onCerrar={() => setGenerados(null)} />}
       {/* ---- Izquierda: el original */}
       <section className="flex max-h-[85vh] min-h-[300px] flex-col overflow-hidden rounded-md border border-hud-line bg-hud-panel/60 xl:sticky xl:top-20">
         <OriginalVista vistas={original} />

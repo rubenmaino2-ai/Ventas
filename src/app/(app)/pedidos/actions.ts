@@ -137,7 +137,7 @@ export async function cargarAMano(id: string) {
  */
 export async function generarCsv(
   id: string
-): Promise<Resultado<{ archivos: { nombre: string; contenido: string }[]; observacion: string; cortada: boolean }>> {
+): Promise<Resultado<{ archivos: { base: "NV" | "PRUEBA"; nombre: string; contenido: string; codigos: string[] }[]; observacion: string; cortada: boolean }>> {
   const supabase = await createClient();
   const r = await armarPedidoRecibido(supabase, id);
   if (!r.ok) return r;
@@ -147,7 +147,7 @@ export async function generarCsv(
   return {
     ok: true,
     datos: {
-      archivos: armado.archivos.map((a) => ({ nombre: a.nombre, contenido: pedidoDragonCsv(a.lineas) })),
+      archivos: armado.archivos.map((a) => ({ base: a.base, nombre: a.nombre, contenido: pedidoDragonCsv(a.lineas), codigos: [armado.codigo] })),
       observacion: armado.observacion,
       cortada: armado.cortada,
     },

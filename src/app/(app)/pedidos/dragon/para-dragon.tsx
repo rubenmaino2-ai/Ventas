@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ArchivosPorBase, bajarArchivo, COLOR_BASE, type ArchivoPorBase } from "../archivos-por-base";
 import { bajarArchivoDragon, generarArchivoDragon } from "./actions";
 
 export type FilaDragon = {
@@ -59,17 +60,6 @@ const ORDEN: FilaDragon["estado_dragon"][] = ["listo", "en_archivo", "bloqueado"
 
 const DOS_DIAS = 2 * 24 * 60 * 60 * 1000;
 
-function bajar(nombre: string, contenido: string) {
-  const url = URL.createObjectURL(new Blob([contenido], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = nombre;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 const enlace = (f: FilaDragon) => (f.tipo === "pedido" ? `/pedidos/${f.id}` : `/cotizaciones/${f.id}`);
 
 /** "En archivo" hace más de 2 días y todavía no aparece en el Dragon. */
@@ -83,6 +73,8 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
   const [tildados, setTildados] = useState<Set<string>>(new Set());
   const [confirmando, setConfirmando] = useState(false);
   const [fechas, setFechas] = useState<Record<string, string>>({});
+  // Lo recién generado: se baja con un botón por base.
+  const [generados, setGenerados] = useState<ArchivoPorBase[] | null>(null);
   const [ahora] = useState(() => Date.now());
 
   const ordenadas = useMemo(
@@ -130,14 +122,7 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
         toast.error(r.error, { duration: 15000 });
         return;
       }
-      for (const a of r.datos.archivos) bajar(a.nombre, a.contenido);
-      const nombres = r.datos.archivos.map((a) => a.nombre).join(" y ");
-      toast.success(
-        r.datos.archivos.length > 1
-          ? `Se bajaron ${nombres}. Importá cada uno en su base del Dragon (NV y PRUEBA).`
-          : `Se bajó ${nombres}. Importalo en la base ${r.datos.archivos[0].base} del Dragon (diseño 00PEDIDO).`,
-        { duration: 10000 }
-      );
+      setGenerados(r.datos.archivos);
       for (const aviso of r.datos.avisos) toast.warning(aviso, { duration: 10000 });
       setTildados(new Set());
       setConfirmando(false);
@@ -149,7 +134,7 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
     iniciar(async () => {
       const r = await bajarArchivoDragon(a.id_archivo);
       if (!r.ok) return void toast.error(r.error);
-      bajar(r.datos.nombre, r.datos.contenido);
+      bajarArchivo(r.datos.nombre, r.datos.contenido);
       toast.success(`Se bajó otra vez ${r.datos.nombre}. Ojo: si ya lo importaste, importarlo de nuevo duplica los pedidos.`);
     });
   }
@@ -279,6 +264,7 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
               <tr className="text-mono-label text-left text-[11px] text-muted-foreground">
                 <th className="px-3 py-2">Fecha</th>
                 <th className="px-3 py-2">Quién</th>
+                <th className="px-3 py-2">Base</th>
                 <th className="px-3 py-2">Archivo</th>
                 <th className="px-3 py-2 text-right">Líneas</th>
                 <th className="px-3 py-2">Lleva</th>
@@ -290,6 +276,9 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
                 <tr key={a.id_archivo} className="border-t border-hud-line/60 hover:bg-white/5">
                   <td className="px-3 py-1.5 text-xs tabular-nums">{formatFechaHora(a.creado_en)}</td>
                   <td className="px-3 py-1.5 text-xs">{a.creado_por_nombre ?? "—"}</td>
+                  <td className="px-3 py-1.5">
+                    <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${COLOR_BASE[a.base]}`}>{a.base}</span>
+                  </td>
                   <td className="px-3 py-1.5 font-mono text-xs">{a.nombre}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{a.lineas}</td>
                   <td className="px-3 py-1.5 font-mono text-xs text-muted-foreground">{a.codigos.join(", ")}</td>
@@ -302,7 +291,7 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
               ))}
               {archivos.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">
                     Todavía no se generó ningún archivo desde acá.
                   </td>
                 </tr>
@@ -312,12 +301,14 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
         </div>
       </section>
 
+      {generados && <ArchivosPorBase archivos={generados} onCerrar={() => setGenerados(null)} />}
+
       <Dialog open={confirmando} onOpenChange={(o) => !o && !pendiente && setConfirmando(false)}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Archivo para el Dragon</DialogTitle>
             <DialogDescription>
-              Va {elegidas.length === 1 ? "1 pedido" : `${elegidas.length} pedidos`} en un solo archivo por base. Cada uno
+              Va {elegidas.length === 1 ? "1 pedido" : `${elegidas.length} pedidos`}. Sale un archivo para cada base (NV y PRUEBA). Cada uno
               entra al Dragon como un pedido aparte.
             </DialogDescription>
           </DialogHeader>
@@ -378,7 +369,7 @@ export function ParaDragon({ filas, archivos }: { filas: FilaDragon[]; archivos:
               className={repetidas.length ? "bg-destructive text-white hover:bg-destructive/90" : "bg-hud-blue text-white hover:bg-hud-blue/90"}
             >
               <FileDown className="size-4" />
-              {pendiente ? "Generando…" : repetidas.length ? "Sí, generar igual" : "Generar y bajar"}
+              {pendiente ? "Generando…" : repetidas.length ? "Sí, generar igual" : "Generar"}
             </Button>
           </DialogFooter>
         </DialogContent>

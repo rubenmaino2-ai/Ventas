@@ -1,7 +1,6 @@
 /**
- * Texto que acepta la importación del Dragon: solo caracteres comunes
- * (ASCII). Con un "·" en la observación rechazaba el archivo entero, sin
- * avisar (probado el 30/12/2026: el mismo pedido con "-" entró).
+ * Texto del archivo para el Dragon: solo caracteres comunes (ASCII), para
+ * que la observación se lea bien y no cuente de más en el máximo de 50.
  * "Peña · 3º…" → "Pena - 3o..."
  */
 export function textoDragon(t: string): string {

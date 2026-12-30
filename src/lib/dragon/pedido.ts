@@ -17,8 +17,7 @@ import { textoDragon } from "./texto.ts";
  *   y pedidos recibidos van en un mismo archivo ("Para el Dragon") y cada
  *   uno sale como pedido aparte. La base (NV / PRUEBA) es la que está
  *   abierta al importar; importar dos veces el mismo archivo duplica.
- * - Solo caracteres comunes, sin acentos ni "·" (ver ./texto.ts): si no, el
- *   Dragon rechaza el archivo entero sin avisar.
+ * - Solo caracteres comunes, sin acentos ni "·" (ver ./texto.ts).
  * - Columnas, en este orden exacto:
  *   1. Fecha del pedido, AAAAMMDD (hoy)
  *   2. Código de cliente del Dragon (solo números: ver ./cliente.ts)
